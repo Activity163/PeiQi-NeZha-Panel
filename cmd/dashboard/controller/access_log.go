@@ -73,3 +73,14 @@ func dashboardRecovery() gin.HandlerFunc {
 		c.Next()
 	}
 }
+
+// truncateString bounds a log value to max bytes.
+func truncateString(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	if len(s) <= max {
+		return s
+	}
+	return s[:max]
+}

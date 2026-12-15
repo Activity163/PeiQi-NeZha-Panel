@@ -53,16 +53,6 @@ var restRequestBodyReadTimeout = 60 * time.Second
 func restRequestBodyLimitMiddleware(maxBytes int64) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if c.Request.Body != nil && c.Request.Body != http.NoBody {
-			// The restore upload carries a whole backup file; it streams the
-			// body to disk with its own limit instead of binding it, so it
-			// cannot be buffered here. It only accepts administrators' login
-			// sessions (no API tokens), and applying a restore re-verifies the
-			// administrator.
-			if c.Request.Method == http.MethodPost && c.FullPath() == backupUploadPath {
-				c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, backupUploadBodyLimit())
-				c.Next()
-				return
-			}
 			// The dashboard clears the connection read deadline once the head
 			// is read (long-lived streams share the port), so bound this read
 			// itself: a client must not hold the connection, and the buffered

@@ -107,8 +107,7 @@ func InitDBFromPath(path string) error {
 		model.Cron{}, model.Transfer{}, model.ServerGroupServer{},
 		model.NAT{}, model.DDNSProfile{}, model.NotificationGroupNotification{},
 		model.WAF{}, model.Oauth2Bind{}, model.ServerTransfer{}, model.JWTSession{},
-		model.APIToken{}, model.MCPAuditLog{}, model.OnlineSession{},
-		model.MCPOAuthClient{}, model.MCPOAuthCode{}, model.MCPOAuthGrant{}, model.ServerSnapshot{})
+		model.APIToken{}, model.OnlineSession{}, model.ServerSnapshot{})
 	if err != nil {
 		return err
 	}
@@ -116,20 +115,6 @@ func InitDBFromPath(path string) error {
 		if err := DB.Exec("UPDATE api_tokens SET user_version = COALESCE((SELECT token_version FROM users WHERE users.id = api_tokens.user_id), 0)").Error; err != nil {
 			return err
 		}
-	}
-	// Grants issued before mcp_oauth_grants.user_id existed take the owner of
-	// their permission identity, so they keep counting towards the per-user cap.
-	if err := DB.Exec("UPDATE mcp_oauth_grants SET user_id = COALESCE((SELECT user_id FROM api_tokens WHERE api_tokens.id = mcp_oauth_grants.api_token_id), 0) WHERE user_id = 0").Error; err != nil {
-		return err
-	}
-
-	// 旧 mcp:* scope 与 nezha:* 并行了一段时间，HasScope 通过别名让 mcp:fs:write
-	// 静默扩到 REST nezha:server:write。统一命名后这里把残留旧 scope 一次性
-	// 归一化（或在仅剩危险旧 scope 时整张 PAT 删除），保证运行时不再依赖别名。
-	if rewritten, deleted, mErr := model.MigrateLegacyMCPScopes(DB); mErr != nil {
-		log.Printf("NEZHA>> MigrateLegacyMCPScopes failed: %v", mErr)
-	} else if rewritten > 0 || deleted > 0 {
-		log.Printf("NEZHA>> Migrated legacy mcp:* api token scopes: rewritten=%d deleted=%d", rewritten, deleted)
 	}
 
 	return nil

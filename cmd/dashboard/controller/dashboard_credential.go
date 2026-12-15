@@ -92,13 +92,6 @@ func ClassifyDashboardCredentialValues(ctx context.Context, values []string) []b
 	patIndexes := make(map[string][]int)
 	for i, value := range values {
 		plaintext := strings.TrimSpace(value)
-		// MCP OAuth owns these reserved credential namespaces. Strip them even
-		// after rotation/revocation removes their stored hashes: forwarding a
-		// stale dashboard credential to a NAT tenant must never become allowed.
-		if strings.HasPrefix(plaintext, mcpOAuthAccessPrefix) || strings.HasPrefix(plaintext, mcpOAuthRefreshPrefix) {
-			results[i] = true
-			continue
-		}
 		if strings.HasPrefix(plaintext, model.APITokenPrefix) {
 			hash := model.HashAPIToken(plaintext)
 			patIndexes[hash] = append(patIndexes[hash], i)

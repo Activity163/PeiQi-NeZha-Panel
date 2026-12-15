@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"slices"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -26,18 +25,9 @@ func getProfile(c *gin.Context) (*model.Profile, error) {
 	if !ok {
 		return nil, singleton.Localizer.ErrorT("unauthorized")
 	}
-	var ob []model.Oauth2Bind
-	if err := singleton.DB.Where("user_id = ?", auth.(*model.User).ID).Find(&ob).Error; err != nil {
-		return nil, newGormError("%v", err)
-	}
-	var obMap = make(map[string]string)
-	for _, v := range ob {
-		obMap[v.Provider] = v.OpenID
-	}
 	return &model.Profile{
-		User:       *auth.(*model.User),
-		LoginIP:    c.GetString(model.CtxKeyRealIPStr),
-		Oauth2Bind: obMap,
+		User:    *auth.(*model.User),
+		LoginIP: c.GetString(model.CtxKeyRealIPStr),
 	}, nil
 }
 
@@ -80,19 +70,9 @@ func updateProfile(c *gin.Context) (any, error) {
 		user.Password = string(hash)
 	}
 
-	var bindCount int64
-	if err := singleton.DB.Model(&model.Oauth2Bind{}).Where("user_id = ?", auth.(*model.User).ID).Count(&bindCount).Error; err != nil {
-		return nil, newGormError("%v", err)
-	}
-
-	if pf.RejectPassword && bindCount < 1 {
-		return nil, singleton.Localizer.ErrorT("you don't have any oauth2 bindings")
-	}
-
 	if pf.NewUsername != "" {
 		user.Username = pf.NewUsername
 	}
-	user.RejectPassword = pf.RejectPassword
 	user.TokenVersion += 1
 	if err := singleton.DB.Save(&user).Error; err != nil {
 		return nil, newGormError("%v", err)
@@ -112,97 +92,6 @@ func updateProfile(c *gin.Context) (any, error) {
 		patConnectionRegistryShared.revokeToken(id)
 	}
 	return nil, nil
-}
-
-// List user
-// @Summary List user
-// @Security BearerAuth
-// @Schemes
-// @Description List user
-// @Tags admin required
-// @Produce json
-// @Success 200 {object} model.CommonResponse[[]model.User]
-// @Router /user [get]
-func listUser(c *gin.Context) ([]model.User, error) {
-	var users []model.User
-	if err := singleton.DB.Omit("password").Find(&users).Error; err != nil {
-		return nil, err
-	}
-	return users, nil
-}
-
-// Create user
-// @Summary Create user
-// @Security BearerAuth
-// @Schemes
-// @Description Create user
-// @Tags admin required
-// @Accept json
-// @param request body model.UserForm true "User Request"
-// @Produce json
-// @Success 200 {object} model.CommonResponse[uint64]
-// @Router /user [post]
-func createUser(c *gin.Context) (uint64, error) {
-	var uf model.UserForm
-	if err := c.ShouldBindJSON(&uf); err != nil {
-		return 0, err
-	}
-
-	if len(uf.Password) < 6 {
-		return 0, singleton.Localizer.ErrorT("password length must be greater than 6")
-	}
-	if uf.Username == "" {
-		return 0, singleton.Localizer.ErrorT("username can't be empty")
-	}
-	if uf.Role > model.RoleMember {
-		return 0, singleton.Localizer.ErrorT("invalid role")
-	}
-
-	var u model.User
-	u.Username = uf.Username
-	u.Role = uf.Role
-
-	hash, err := bcrypt.GenerateFromPassword([]byte(uf.Password), bcrypt.DefaultCost)
-	if err != nil {
-		return 0, err
-	}
-	u.Password = string(hash)
-
-	if err := singleton.DB.Create(&u).Error; err != nil {
-		return 0, err
-	}
-
-	singleton.OnUserUpdate(&u)
-	return u.ID, nil
-}
-
-// Batch delete users
-// @Summary Batch delete users
-// @Security BearerAuth
-// @Schemes
-// @Description Batch delete users
-// @Tags admin required
-// @Accept json
-// @param request body []uint true "id list"
-// @Produce json
-// @Success 200 {object} model.CommonResponse[any]
-// @Router /batch-delete/user [post]
-func batchDeleteUser(c *gin.Context) (any, error) {
-	var ids []uint64
-	if err := c.ShouldBindJSON(&ids); err != nil {
-		return nil, err
-	}
-	auth := c.MustGet(model.CtxKeyAuthorizedUser).(*model.User)
-	// User zero owns legacy system resources and is not a deletable account.
-	if slices.Contains(ids, uint64(0)) {
-		return nil, singleton.Localizer.ErrorT("cannot delete reserved user")
-	}
-	if slices.Contains(ids, auth.ID) {
-		return nil, singleton.Localizer.ErrorT("can't delete yourself")
-	}
-
-	err := singleton.OnUserDelete(ids, newGormError)
-	return nil, err
 }
 
 // List online users

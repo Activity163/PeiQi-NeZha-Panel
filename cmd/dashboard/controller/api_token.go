@@ -182,28 +182,18 @@ func deleteAPIToken(c *gin.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = mcpOAuthTransaction(func(tx *gorm.DB) error {
-		q := tx.Where("id = ?", id)
-		if !callerIsAdmin(c) {
-			q = q.Where("user_id = ?", getUid(c))
+	q := singleton.DB.Where("id = ?", id)
+	if !callerIsAdmin(c) {
+		q = q.Where("user_id = ?", getUid(c))
+	}
+	var tok model.APIToken
+	if err := q.Take(&tok).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.New("not found")
 		}
-		var tok model.APIToken
-		if err := q.Take(&tok).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return errors.New("not found")
-			}
-			return newGormError("%v", err)
-		}
-		// An "OAuth: <client>" row is the permission identity of an MCP OAuth
-		// grant, so deleting it revokes that authorization as a whole.
-		if err := mcpOAuthDeletePendingCodes(tx, tok.ID); err != nil {
-			return newGormError("%v", err)
-		}
-		if err := tx.Delete(&tok).Error; err != nil {
-			return newGormError("%v", err)
-		}
-		return nil
-	})
+		return nil, newGormError("%v", err)
+	}
+	err = singleton.DB.Delete(&tok).Error
 	if err != nil {
 		return nil, err
 	}
@@ -307,9 +297,6 @@ func authenticateAPITokenIdentity(c *gin.Context, tok *model.APIToken) {
 }
 
 func abortAPITokenUnauthorized(c *gin.Context, reason string) {
-	if c.FullPath() == "/mcp" {
-		mcpOAuthSetChallenge(c)
-	}
 	c.AbortWithStatusJSON(http.StatusUnauthorized, model.CommonResponse[any]{
 		Success: false,
 		Error:   "ApiErrorUnauthorized: " + reason,
