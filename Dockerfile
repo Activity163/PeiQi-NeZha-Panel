@@ -1,27 +1,35 @@
-FROM alpine AS depend
-RUN apk add --update --no-cache ca-certificates tzdata
+# syntax=docker/dockerfile:1
+# Multi-stage build: compile the lean Dashboard as a fully static binary,
+# with the trimmed admin frontend, the Lotus user frontend, Swagger docs and
+# GeoIP data embedded by go:embed. The runtime layer is the official Nezha
+# image matching the source baseline, with only /dashboard/app replaced.
+FROM golang:1.26.6-bookworm AS build
 
-FROM busybox:stable-musl
+WORKDIR /src
 
-LABEL org.opencontainers.image.title="nezha"
-LABEL org.opencontainers.image.description="Self-hosted, lightweight server and website monitoring and O&M tool"
-LABEL org.opencontainers.image.url="https://github.com/nezhahq/nezha"
-LABEL org.opencontainers.image.source="https://github.com/nezhahq/nezha"
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates gcc libc6-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+
+# The official runtime is BusyBox-only (no libc), so the cgo SQLite build must
+# be statically linked. Keep the same build parameters validated on the build VM.
+RUN CGO_ENABLED=1 go build -tags go_json -trimpath \
+        -ldflags '-linkmode external -extldflags "-static"' \
+        -o /out/nezha-dashboard ./cmd/dashboard
+
+FROM ghcr.io/nezhahq/nezha:v2.12.1 AS runtime
+
+LABEL org.opencontainers.image.title="PeiQi NeZha Panel Lean"
+LABEL org.opencontainers.image.description="Lean Nezha monitoring dashboard with trimmed admin frontend and Lotus user frontend"
+LABEL org.opencontainers.image.source="https://github.com/Activity163/PeiQi-NeZha-Panel"
+LABEL org.opencontainers.image.url="https://github.com/Activity163/PeiQi-NeZha-Panel"
 LABEL org.opencontainers.image.licenses="WTFPL"
 
-ARG TARGETOS
-ARG TARGETARCH
-
-COPY --from=depend /etc/ssl/certs /etc/ssl/certs
-COPY --from=depend /usr/share/zoneinfo /usr/share/zoneinfo
-COPY ./script/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
-
-WORKDIR /dashboard
-COPY dist/dashboard-${TARGETOS}-${TARGETARCH} ./app
-
-VOLUME ["/dashboard/data"]
-EXPOSE 8008
-ARG TZ=Asia/Shanghai
-ENV TZ=$TZ
-ENTRYPOINT ["/entrypoint.sh"]
+# Executable bit from the build stage is preserved. The official entrypoint
+# (/entrypoint.sh) fixes resolv.conf and execs /dashboard/app.
+COPY --from=build /out/nezha-dashboard /dashboard/app
