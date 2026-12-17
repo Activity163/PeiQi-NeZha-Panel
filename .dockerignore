@@ -1,12 +1,12 @@
 # Keep the build context limited to the Dashboard source and embedded assets.
-.git
-.github
-.devcontainer
-docs
-agent
-frontends
-dist
-.tmp-assets
+/.git
+/.github
+/.devcontainer
+/docs
+/agent
+/frontends
+/dist
+/.tmp-assets
 *.md
 *.log
 Dockerfile

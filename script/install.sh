@@ -718,7 +718,7 @@ prepare_staging() {
         die "生成的 compose.yaml 未通过校验。"
     fi
     local caddy_out
-    if ! caddy_out="$(docker run --rm --network none \
+    if ! caddy_out="$(docker run --rm --network none --entrypoint caddy \
         -v "$STAGE_DIR/Caddyfile:/etc/caddy/Caddyfile:ro" \
         "$CADDY_IMAGE" validate --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1)"; then
         printf '%s\n' "$caddy_out" >&2
