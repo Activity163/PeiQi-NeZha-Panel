@@ -41,7 +41,7 @@ jobs:
 
       - run: git config --global --add safe.directory /__w/nezha/nezha
 
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
 
       - name: Prepare frontends' dists
         run: |
@@ -191,7 +191,7 @@ jobs:
       contents: read
       packages: write # 推送 GHCR 镜像
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
 
       - name: Download artifacts
         uses: actions/download-artifact@v8

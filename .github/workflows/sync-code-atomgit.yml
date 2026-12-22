@@ -12,7 +12,7 @@ jobs:
   sync-code-to-atomgit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7
       # 这个第三方 action 会拿到镜像仓库的 SSH 私钥，固定到提交 SHA，
       # tag 被改写时不会跟着执行新代码。
       - uses: adambirds/sync-github-to-gitlab-action@654ee4b668b2746fe8367c7c3c254b6575ee1bab # v1.1.0
