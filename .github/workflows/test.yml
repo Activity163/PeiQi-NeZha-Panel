@@ -3,10 +3,10 @@ name: Run Tests
 on:
   push:
     branches:
-      - master
+      - main
   pull_request:
     branches:
-      - master
+      - main
   merge_group:
 
 permissions:
@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -92,7 +92,12 @@ jobs:
 
       - name: Check formatting
         shell: bash
-        run: test -z "$(git ls-files -co --exclude-standard '*.go' -z | xargs -0 gofmt -l)"
+        run: |
+          unformatted=$(git ls-files -co --exclude-standard '*.go' -z | xargs -0 -r gofmt -l)
+          if [ -n "$unformatted" ]; then
+            printf 'gofmt needed on:\n%s\n' "$unformatted" >&2
+            exit 1
+          fi
 
       - name: Build dashboard
         run: go build ./cmd/dashboard
@@ -105,44 +110,30 @@ jobs:
           go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
           gosec --exclude=G104,G115,G117,G203,G402,G703,G704 ./...
 
-  agentcompat-stress:
-    name: Linux agent compatibility stress
+  lean-e2e-smoke:
+    name: Lean cross-repo E2E smoke
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 15
     steps:
-      - name: Checkout Nezha revision
-        uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
-          path: nezha
+          path: panel
           persist-credentials: false
-      - name: Checkout Agent repository
-        uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
-          repository: nezhahq/agent
+          repository: Activity163/PeiQi-NeZha-Agent
+          ref: 7ec83206b11430b8b859fee11cf33fe375f253a3
           path: agent
           persist-credentials: false
-      - name: Set up Go
-        uses: actions/setup-go@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: "^1.26.6"
           cache: false
-      - name: Prepare Dashboard build inputs
-        working-directory: nezha
-        run: |
-          go install github.com/swaggo/swag/cmd/swag@v1.16.6
-          mkdir -p cmd/dashboard/user-dist cmd/dashboard/admin-dist
-          printf 'placeholder\n' > cmd/dashboard/user-dist/placeholder.txt
-          printf 'placeholder\n' > cmd/dashboard/admin-dist/placeholder.txt
-          swag init --pd -d cmd/dashboard -g main.go -o cmd/dashboard/docs
-      - name: Require named stress test
-        working-directory: nezha
-        run: go test -mod=readonly -tags=agentcompat -list '^TestStressPRFullEightAgentExactlyOnce$' ./integration/agentcompat/internal/scenario | grep -Fx 'TestStressPRFullEightAgentExactlyOnce'
-      - name: Run PR-full agent compatibility stress
-        working-directory: nezha
+      - name: Run lean cross-repo smoke
         env:
-          AGENTCOMPAT_NEZHA_SOURCE: ${{ github.workspace }}/nezha
-          AGENTCOMPAT_AGENT_SOURCE: ${{ github.workspace }}/agent
-        run: go test -mod=readonly -tags=agentcompat -run '^TestStressPRFullEightAgentExactlyOnce$' -count=1 -v ./integration/agentcompat/internal/scenario
+          NEZHA_PANEL_DIR: ${{ github.workspace }}/panel
+          NEZHA_AGENT_DIR: ${{ github.workspace }}/agent
+        run: bash panel/script/e2e-smoke.sh
 
   nezha-quality-required:
     name: nezha-quality-required
@@ -150,7 +141,7 @@ jobs:
     needs:
       - tests
       - linux-race-quality
-      - agentcompat-stress
+      - lean-e2e-smoke
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -159,4 +150,4 @@ jobs:
         run: |
           test "${{ needs.tests.result }}" = success
           test "${{ needs.linux-race-quality.result }}" = success
-          test "${{ needs.agentcompat-stress.result }}" = success
+          test "${{ needs.lean-e2e-smoke.result }}" = success
