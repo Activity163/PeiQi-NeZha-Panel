@@ -83,8 +83,6 @@ type NezhaHandler struct {
 	ioStreamWaitLockedHook func()
 	// ioStreamAborts resets the agent RPCs of the most recently closed streams (endClosedIOStream).
 	ioStreamAborts chan func()
-	// Capability authorization and exact stream deletion share ioStreamMutex to avoid TOCTOU.
-	agentCompatCapabilities agentCompatCapabilityState
 }
 
 type serverMetricsWriter func(*tsdb.ServerMetrics) error
@@ -106,7 +104,6 @@ func NewNezhaHandler() *NezhaHandler {
 		ioStreamNotify: make(chan struct{}),
 		ioStreamAborts: make(chan func(), maxClosingStreams),
 	}
-	handler.initializeAgentCompatCapabilities()
 	return handler
 }
 
@@ -125,9 +122,9 @@ func attachRequestTaskStream(clientID uint64, stream pb.NezhaService_RequestTask
 }
 
 // clearRequestTaskStream detaches the dropped stream from whichever *Server is
-// currently published for clientID. Edit and transfer rotation publish a new
-// *Server that adopts the same stream holder, so cleanup must target the live
-// map entry; the captured server is only the fallback for a removed entry.
+// currently published for clientID. Edits publish a new *Server that adopts
+// the same stream holder, so cleanup must target the live map entry; the
+// captured server is only the fallback for a removed entry.
 func clearRequestTaskStream(clientID uint64, captured *model.Server, stream pb.NezhaService_RequestTaskServer) {
 	if current, ok := singleton.ServerShared.Get(clientID); ok && current != nil {
 		current.ClearTaskStreamIfCurrent(stream)
@@ -160,14 +157,6 @@ func (s *NezhaHandler) RequestTask(stream pb.NezhaService_RequestTaskServer) err
 		return nil
 	}
 	defer clearRequestTaskStream(clientID, server, stream)
-	// If a transfer is mid-flight for this server, the agent has just brought
-	// up a fresh bidi stream — this is the moment to (re)deliver the
-	// ApplyConfig task carrying the new owner's AgentSecret. Pushes from
-	// dashboard mutation time are best-effort; this hook is the reliable
-	// re-delivery point that closes the offline-during-transfer gap.
-	if singleton.ServerTransferShared != nil {
-		singleton.ServerTransferShared.OnAgentReconnect(clientID)
-	}
 	// Returning the handler cancels the real gRPC stream and wakes a blocked Send.
 	// A single receiver allows the handler to observe send-side failure while Recv waits.
 	failed := server.TaskStreamFailure(stream)
@@ -195,9 +184,6 @@ func (s *NezhaHandler) RequestTask(stream pb.NezhaService_RequestTaskServer) err
 		}
 	}()
 	var result *pb.TaskResult
-	// The agent decides how many unmatched ServerTransferApply results it sends;
-	// log at most one of them per second on this stream.
-	var transferResultIgnoredLoggedAt time.Time
 	for {
 		select {
 		case <-failed:
@@ -269,47 +255,6 @@ func (s *NezhaHandler) RequestTask(stream pb.NezhaService_RequestTaskServer) err
 					continue
 				}
 				server.ConfigCache <- result.Data
-			}
-		case model.TaskTypeServerTransferApply:
-			// Authorization: TaskResult.Id is attacker-controlled. Without
-			// the pending.ID == result.Id check below, agent A could cancel
-			// server B's in-flight transfer by spoofing B's transfer ID —
-			// same class of bug as commit 02129f1 in the cron path.
-			// Successful=true here is best-effort only; the authoritative
-			// verification is the agent's reconnect under the new secret.
-			if singleton.ServerTransferShared == nil {
-				continue
-			}
-			pending, ok := singleton.ServerTransferShared.LookupPending(clientID)
-			if !ok || pending.ID != result.GetId() {
-				if now := time.Now(); now.Sub(transferResultIgnoredLoggedAt) >= time.Second {
-					transferResultIgnoredLoggedAt = now
-					log.Printf("NEZHA>> ServerTransferApply result ignored: clientID=%d reported transferID=%d but no matching pending transfer", clientID, result.GetId())
-				}
-				continue
-			}
-			if result.GetSuccessful() {
-				continue
-			}
-			// Rollback may wait for a guarded Send's control lease. Keep the
-			// handler free to return on send failure: gRPC cancels Send only
-			// after this handler returns. At most one rollback worker exists
-			// per stream, and it finishes once transport cancellation frees Send.
-			transfer, transferID, reason := singleton.ServerTransferShared, result.GetId(), result.GetData()
-			rolledBack := make(chan error, 1)
-			go func() {
-				_, err := transfer.MarkFailed(transferID, reason)
-				if err != nil {
-					log.Printf("NEZHA>> ServerTransfer MarkFailed(%d) failed: %v", transferID, err)
-				}
-				rolledBack <- err
-			}()
-			select {
-			case <-rolledBack:
-			case <-failed:
-				return model.ErrTaskStreamStalled
-			case <-stream.Context().Done():
-				return stream.Context().Err()
 			}
 		default:
 			if model.IsMCPRPCResult(result.GetType()) {

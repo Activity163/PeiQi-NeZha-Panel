@@ -5,8 +5,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -149,9 +147,6 @@ func serverStream(c *gin.Context) (any, error) {
 	}
 	defer conn.Close()
 
-	deregisterPAT := registerPATConnection(c, func() { _ = conn.Close() })
-	defer deregisterPAT()
-
 	userIp := c.GetString(model.CtxKeyRealIPStr)
 	if userIp == "" {
 		userIp = c.RemoteIP()
@@ -167,8 +162,6 @@ func serverStream(c *gin.Context) (any, error) {
 		userId = user.ID
 		isAdmin = user.Role.IsAdmin()
 	}
-	patAccessor, patCacheKey := patStreamContext(c)
-
 	singleton.AddOnlineUser(connId, &model.OnlineUser{
 		UserID:      userId,
 		IP:          userIp,
@@ -179,7 +172,7 @@ func serverStream(c *gin.Context) (any, error) {
 
 	count := 0
 	for {
-		stat, err := getServerStat(count == 0, userId, isAdmin, patAccessor, patCacheKey)
+		stat, err := getServerStat(count == 0, userId, isAdmin, nil, "jwt")
 		if err != nil {
 			// A malformed sample must not spin a core per connected viewer.
 			time.Sleep(2 * time.Second)
@@ -211,8 +204,7 @@ var requestGroup singleflight.Group
 // used a single isMember flag and leaked HideForGuest servers plus full Host
 // (PlatformVersion, agent Version, GPU) to every authenticated user.
 //
-// patCacheKey distinguishes PATs with disjoint server_ids whitelists so two
-// limited tokens for the same user do not share a singleflight projection.
+// patCacheKey isolates any caller-supplied narrowing view in the singleflight cache.
 func getServerStat(withPublicNote bool, viewerUserID uint64, viewerIsAdmin bool, pat model.APITokenAccessor, patCacheKey string) ([]byte, error) {
 	cacheKey := fmt.Sprintf("serverStats::%t::%t::%d::%s", withPublicNote, viewerIsAdmin, viewerUserID, patCacheKey)
 	v, err, _ := requestGroup.Do(cacheKey, func() (any, error) {
@@ -228,23 +220,6 @@ func getServerStat(withPublicNote bool, viewerUserID uint64, viewerIsAdmin bool,
 	})
 
 	return v.([]byte), err
-}
-
-// patStreamContext extracts the PAT accessor + a deterministic cache key
-// fragment for the singleflight projection. Returns (nil, "jwt") for JWT
-// requests so two callers from the same user collapse onto one frame.
-func patStreamContext(c *gin.Context) (model.APITokenAccessor, string) {
-	tok := APITokenFromContext(c)
-	if tok == nil {
-		return nil, "jwt"
-	}
-	ids := tok.ServerIDs()
-	slices.Sort(ids)
-	parts := make([]string, 0, len(ids))
-	for _, id := range ids {
-		parts = append(parts, strconv.FormatUint(id, 10))
-	}
-	return tok, fmt.Sprintf("pat:%d:%s", tok.ID, strings.Join(parts, ","))
 }
 
 // filterServersForViewer projects the global server list down to what a single

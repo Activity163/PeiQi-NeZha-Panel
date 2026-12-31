@@ -28,9 +28,8 @@ const (
 	TaskTypeFM
 	TaskTypeReportConfig
 	TaskTypeApplyConfig
-	// TaskTypeServerTransferApply: per-transfer credential rotation.
-	// Pre-transfer agents do not recognise this type — dashboard MUST gate
-	// transfers on agent capability before pushing.
+	// TaskTypeServerTransferApply is a retired client task type. Keep its
+	// numeric value so the protocol numbering of later task types is stable.
 	TaskTypeServerTransferApply
 	TaskTypeExec
 	TaskTypeFsList

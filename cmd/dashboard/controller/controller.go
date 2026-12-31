@@ -58,11 +58,6 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	if err := authMiddleware.MiddlewareInit(); err != nil {
 		log.Fatal("authMiddleware.MiddlewareInit Error:" + err.Error())
 	}
-	// Signature-only view of the auth middleware for IsDashboardCredential:
-	// same key and pinned algorithm, claims validation deliberately skipped.
-	dashboardCredentialJWTParser = newDashboardCredentialJWTParser(authMiddleware)
-	registerAgentcompatRoutes(r)
-
 	// 所有 /api/v1 请求体统一限长：ShouldBindJSON 会完整读取请求体
 	// （GHSA-8fgr-wx8p-v6q7）。
 	api := r.Group("api/v1", restRequestBodyLimitMiddleware(restAPIRequestMaxBodyBytes))

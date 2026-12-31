@@ -120,11 +120,6 @@ func OnUserDelete(id []uint64, errorFunc func(string, ...any) error) error {
 			}
 		}
 		AlertsLock.Unlock()
-		// Cancel pending transfers before ServerShared drops the
-		// in-memory entry: same ordering rationale as batchDeleteServer.
-		if ServerTransferShared != nil {
-			ServerTransferShared.OnServersDeleted(deletedServers)
-		}
 		ServerShared.Delete(deletedServers)
 		DeleteServerSnapshots(deletedServers)
 	}()
@@ -133,23 +128,8 @@ func OnUserDelete(id []uint64, errorFunc func(string, ...any) error) error {
 		return Localizer.ErrorT("user id not specified")
 	}
 
-	// A server on its way to a deleted user (Pending transfer) is already
-	// attributed to them but still belongs to its source user. Hand it back
-	// before the loop below picks the servers to delete by UserID. This runs
-	// before UserLock is taken: the rollback waits for the server control
-	// lock and pushes the revert to an online agent.
-	if ServerTransferShared != nil {
-		if err := ServerTransferShared.ReturnPendingToSource(id); err != nil {
-			return errorFunc("%v", err)
-		}
-	}
-
 	UserLock.Lock()
 	defer UserLock.Unlock()
-
-	if ServerTransferShared != nil {
-		ServerTransferShared.OnUsersDeleted(id)
-	}
 
 	var (
 		cron, server   bool

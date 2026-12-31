@@ -30,7 +30,6 @@ const terminalWebSocketInputLimit int64 = 512*1024 + 64
 // @Success 200 {object} model.CreateTerminalResponse
 // @Router /terminal [post]
 func createTerminal(c *gin.Context) (*model.CreateTerminalResponse, error) {
-	prepareAgentcompatCapabilityHeader(c)
 	var createTerminalReq model.TerminalForm
 	if err := c.ShouldBind(&createTerminalReq); err != nil {
 		return nil, err
@@ -63,10 +62,10 @@ func createTerminal(c *gin.Context) (*model.CreateTerminalResponse, error) {
 		return nil, err
 	}
 
-	cleanup, err := createIOStreamWithAgentcompatCapability(c, streamId, getUid(c), server.ID, rpc.AgentCompatCapabilityTerminal)
-	if err != nil {
+	if err := rpc.NezhaHandlerSingleton.CreateStream(streamId, getUid(c), server.ID); err != nil {
 		return nil, err
 	}
+	cleanup := func() { _ = rpc.NezhaHandlerSingleton.CloseStream(streamId) }
 
 	terminalData, err := json.Marshal(&model.TerminalTask{
 		StreamID: streamId,
@@ -129,9 +128,7 @@ func terminalStream(c *gin.Context) (any, error) {
 	})
 	stopPing := startWebsocketPingTicker(c.Request.Context(), time.Second*10, pingTransport)
 
-	deregisterPAT := registerPATConnection(c, func() { _ = pingTransport.Close() })
-	defer deregisterPAT()
-	// Join the ping worker before PAT and WebSocket cleanup can close its writer.
+	// Join the ping worker before WebSocket cleanup can close its writer.
 	defer stopPing()
 
 	if err = rpc.NezhaHandlerSingleton.UserConnected(streamId, conn); err != nil {

@@ -96,10 +96,8 @@ const (
 // cookie, client mirrors the value into X-CSRF-Token) closes the gap
 // without coupling auth state to a server-side session.
 //
-// Bypass conditions:
+// Bypass condition:
 //   - Safe methods (GET/HEAD/OPTIONS): no state mutation, no CSRF risk.
-//   - Bearer-token PAT requests (`Authorization: Bearer nzp_*`): stateless,
-//     no ambient cookie, so a CSRF attack cannot induce them.
 //
 // Reject conditions:
 //   - Missing or empty X-CSRF-Token header.
@@ -122,13 +120,6 @@ func csrfMiddleware() gin.HandlerFunc {
 			if cookie, err := c.Cookie(csrfCookieName); err != nil || cookie == "" {
 				setCSRFCookie(c)
 			}
-			c.Next()
-			return
-		}
-		// A PAT request carries no ambient cookie, so CSRF cannot induce it.
-		// The exemption must check the authenticated PAT identity resolved by
-		// apiTokenAuthMiddleware, not a forgeable Authorization header value.
-		if APITokenFromContext(c) != nil {
 			c.Next()
 			return
 		}

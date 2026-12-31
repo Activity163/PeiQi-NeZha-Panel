@@ -8,7 +8,6 @@ import (
 
 	"github.com/nezhahq/nezha/proto"
 	rpcService "github.com/nezhahq/nezha/service/rpc"
-	"github.com/nezhahq/nezha/service/singleton"
 )
 
 func SetReceiptGateListener(listener net.Listener) {
@@ -36,10 +35,6 @@ func ServeRPC() http.Handler {
 		grpc.ChainStreamInterceptor(getRealIpStream, wafStream),
 	)
 	rpcService.NezhaHandlerSingleton = rpcService.NewNezhaHandler()
-	// Install the IOStream revocation hook so ServerTransferShared can tear
-	// down terminal/FM/NAT sessions held by the previous owner on every
-	// ownership rotation (Register/revertTransition/OnServersDeleted).
-	singleton.ServerTransferStreamRevocationHook = rpcService.NezhaHandlerSingleton.RevokeStreamsForServer
 	proto.RegisterNezhaServiceServer(server, rpcService.NezhaHandlerSingleton)
 	// Unary interceptors and handlers run only after the request message has
 	// arrived; gate unary calls at their headers like the streaming ones.

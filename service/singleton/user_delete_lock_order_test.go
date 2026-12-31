@@ -14,7 +14,7 @@ import (
 // a user took those locks while it still held the user lock, so the two sides
 // waited for each other forever and every Agent login hung with them.
 func TestOnUserDeleteDoesNotHoldUserLockWhileWaitingForTheAlertsLock(t *testing.T) {
-	_, cleanup := setupOnUserDeleteFixture(t)
+	cleanup := setupOnUserDeleteFixture(t)
 	defer cleanup()
 	const user = uint64(100)
 	const serverID = uint64(1)

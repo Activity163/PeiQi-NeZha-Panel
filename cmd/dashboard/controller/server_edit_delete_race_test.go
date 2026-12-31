@@ -31,7 +31,6 @@ func setupServerEditDeleteFixture(t *testing.T) {
 	originalDB := singleton.DB
 	originalLocalizer := singleton.Localizer
 	originalServer := singleton.ServerShared
-	originalTransfer := singleton.ServerTransferShared
 	originalUserInfo := singleton.UserInfoMap
 
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
@@ -40,7 +39,7 @@ func setupServerEditDeleteFixture(t *testing.T) {
 	require.NoError(t, err)
 	// One connection, so every goroutine sees the same in-memory database.
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&model.Server{}, &model.ServerGroupServer{}, &model.Transfer{}, &model.ServerTransfer{}))
+	require.NoError(t, db.AutoMigrate(&model.Server{}, &model.ServerGroupServer{}, &model.Transfer{}))
 
 	singleton.DB = db
 	singleton.Localizer = i18n.NewLocalizer("en_US", "nezha", "translations", i18n.Translations)
@@ -48,15 +47,12 @@ func setupServerEditDeleteFixture(t *testing.T) {
 	singleton.UserInfoMap = map[uint64]model.UserInfo{100: {Role: model.RoleMember}}
 	singleton.UserLock.Unlock()
 	singleton.ServerShared = singleton.NewServerClass()
-	singleton.ServerTransferShared = singleton.NewServerTransferClass()
 
 	t.Cleanup(func() {
-		singleton.ServerTransferShared.Stop()
 		_ = sqlDB.Close()
 		singleton.DB = originalDB
 		singleton.Localizer = originalLocalizer
 		singleton.ServerShared = originalServer
-		singleton.ServerTransferShared = originalTransfer
 		singleton.UserLock.Lock()
 		singleton.UserInfoMap = originalUserInfo
 		singleton.UserLock.Unlock()
@@ -212,9 +208,9 @@ func TestUpdateServerDoesNotRestoreServerDeletedWhileEditWaitsForRuntime(t *test
 	requireServerGone(t, 1)
 }
 
-// The owner is not part of the edit form. Between reading the row and saving it
-// a transfer can be cancelled or time out and hand the server back; writing the
-// whole row then put the stale owner back, and the target user kept the server.
+// The owner is not part of the edit form. If ownership changes between reading
+// the row and saving the edit, writing the whole row would put the stale owner
+// back and the new owner would lose the server.
 func TestUpdateServerDoesNotWriteBackAStaleOwner(t *testing.T) {
 	setupServerEditDeleteFixture(t)
 	seedServer(t, 1, 100)

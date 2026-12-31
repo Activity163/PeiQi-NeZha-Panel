@@ -2,6 +2,7 @@ package singleton
 
 import (
 	"fmt"
+	"net"
 	"net/netip"
 	"slices"
 	"strings"
@@ -16,6 +17,44 @@ type NATDomainPolicy struct {
 	ListenHost    string
 	ReservedHosts string
 	MemberDomains []string
+}
+
+// NATDomainAllowed reports whether the committed member-domain policy permits
+// domain. Administrators are exempt from member grants but never from dashboard
+// host reservations.
+func NATDomainAllowed(domain string, admin bool) bool {
+	if Conf == nil || Conf.Config == nil {
+		return false
+	}
+	policy := Conf.NATDomainPolicySnapshot()
+	if policy.IsReservedHost(domain) {
+		return false
+	}
+	if admin {
+		return true
+	}
+	if splitDashboardHostname(policy.DashboardHost) == "" {
+		return false
+	}
+	target := splitDashboardHostname(domain)
+	if target == "" {
+		return false
+	}
+	for _, allowed := range policy.MemberDomains {
+		if splitDashboardHostname(allowed) == target {
+			return true
+		}
+	}
+	return false
+}
+
+// IsReservedDashboardHost reports whether domain collides with a dashboard
+// entrance reserved by the committed configuration.
+func IsReservedDashboardHost(domain string) bool {
+	if Conf == nil || Conf.Config == nil {
+		return false
+	}
+	return Conf.NATDomainPolicySnapshot().IsReservedHost(domain)
 }
 
 // IsReservedHost checks host reservations from this same committed snapshot.
@@ -108,4 +147,24 @@ func validNATMemberHostname(host string) bool {
 		}
 	}
 	return true
+}
+
+// splitDashboardHostname normalizes a hostname to lower case. Bracketed IPv6
+// and bare host:port forms compare alike, a single DNS trailing dot is
+// removed, and IP literals are reduced to their canonical text.
+func splitDashboardHostname(host string) string {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" {
+		return ""
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil && h != "" {
+		host = h
+	} else {
+		host = strings.Trim(host, "[]")
+	}
+	host = strings.TrimSuffix(host, ".")
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return addr.String()
+	}
+	return host
 }

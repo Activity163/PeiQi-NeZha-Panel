@@ -1,5 +1,3 @@
-//go:build !agentcompat || !linux
-
 package singleton
 
 import (

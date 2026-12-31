@@ -78,9 +78,9 @@ func callWithheldMessage(t *testing.T, server *httptest.Server, method string, h
 // parked in the dashboard for good.
 func TestUnaryCallWithoutSecretIsRefusedBeforeItsMessageArrives(t *testing.T) {
 	withRealIPHeader(t, "")
-	originalHandler, originalHook := rpcService.NezhaHandlerSingleton, singleton.ServerTransferStreamRevocationHook
+	originalHandler := rpcService.NezhaHandlerSingleton
 	t.Cleanup(func() {
-		rpcService.NezhaHandlerSingleton, singleton.ServerTransferStreamRevocationHook = originalHandler, originalHook
+		rpcService.NezhaHandlerSingleton = originalHandler
 	})
 	server := serveH2C(t, ServeRPC())
 

@@ -23,11 +23,8 @@ func TestBatchDeleteNeverRemovesOtherUsersFreshRows(t *testing.T) {
 	require.NoError(t, singleton.DB.AutoMigrate(
 		&model.Notification{}, &model.NotificationGroupNotification{},
 		&model.AlertRule{}, &model.ServerGroup{}, &model.NotificationGroup{}, &model.ServerGroupServer{},
-		&model.Transfer{}, &model.ServerTransfer{},
+		&model.Transfer{},
 	))
-	originalTransfer := singleton.ServerTransferShared
-	singleton.ServerTransferShared = singleton.NewServerTransferClass()
-	t.Cleanup(func() { singleton.ServerTransferShared = originalTransfer })
 
 	const victim, member = uint64(1), uint64(100)
 	cases := []struct {

@@ -1,5 +1,3 @@
-//go:build !agentcompat
-
 package rpc
 
 import "net"

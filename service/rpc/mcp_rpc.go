@@ -106,7 +106,7 @@ func allocateMCPTaskID() uint64 {
 //   - 超时 → ctx.Err 或 ErrAgentTimeout
 //   - agent 回包 successful=false → 把 result.Data 当错误字符串返回
 //   - CancelAllMCPInflight 期间被中断 → ErrMCPDisabled
-//   - 等待回包期间 server 被转移，或调用方已失去控制权 → 控制权校验错误（回包丢弃）
+//   - 等待回包期间调用方已失去控制权 → 控制权校验错误（回包丢弃）
 //   - 编码后的 params 超过 maxMCPTaskDataBytes → ErrMCPTaskTooLarge（不下发）
 //   - 任何 send 失败、序列化失败 → 原始 error
 //
@@ -116,9 +116,6 @@ func CallAgent(ctx context.Context, serverID uint64, taskType uint64, params any
 	if controlErr != nil {
 		return nil, controlErr
 	}
-	// Bind the call to the ownership generation it was admitted under. The owner
-	// check alone misses an admin caller and a server moved away and back.
-	ctx = singleton.WithServerControlEpoch(ctx, singleton.ServerControlEpoch(serverID))
 	releaseControl()
 	if !model.IsMCPRPCResult(taskType) {
 		return nil, errors.New("CallAgent: task type is not registered as MCP RPC")
@@ -172,8 +169,7 @@ func CallAgent(ctx context.Context, serverID uint64, taskType uint64, params any
 		return nil, ErrMCPDisabled
 	}
 
-	// A reply can follow a transfer failure on the same receiver. Holding the
-	// control lease while waiting would block that receiver in rollback. Recheck
+	// Do not hold the control lease while waiting for the reply. Recheck
 	// admission inside Send so timeout cleanup still protects the actual send.
 	if err := server.SendTaskGuarded(&pb.Task{
 		Id:   taskID,
@@ -214,9 +210,8 @@ func CallAgent(ctx context.Context, serverID uint64, taskType uint64, params any
 		if !entry.claimResult() {
 			return nil, ErrMCPDisabled
 		}
-		// No lease is held while waiting, and the reporter check only knows the
-		// server ID, which a transfer keeps. Admit the caller again, or the next
-		// owner's agent session could complete a call sent under the previous one.
+		// No lease is held while waiting. Admit the caller again so a reply is
+		// accepted only while the caller still has control of the server.
 		releaseControl, controlErr = singleton.BeginServerControlFromContext(ctx, serverID)
 		if controlErr != nil {
 			return nil, controlErr

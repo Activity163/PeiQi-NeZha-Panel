@@ -8,10 +8,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Server.UserID 在 server-transfer rotation 流程里会被 ServerTransfer 的
-// Register/revertTransition 改写以反映新所有者，同时 authorizeAgentForUUID
-// 在每次 agent RPC 里读取它。原实现两处都是裸字段访问，race detector 会
-// 报告 data race；这是 review 评分 75 的真实问题。
+// Server.UserID 可能在服务器发布刷新时被改写以反映当前所有者，同时
+// authorizeAgentForUUID 在每次 agent RPC 里读取它。原实现两处都是裸字段访问，
+// race detector 会报告 data race；这是 review 评分 75 的真实问题。
 //
 // 修复后所有并发读写都走 SetUserID/GetUserID 的 atomic 包装，本测试在
 // `go test -race` 下应该完全跑干净。

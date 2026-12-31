@@ -72,9 +72,8 @@ func listServerGroup(c *gin.Context) ([]*model.ServerGroupResponseItem, error) {
 // serverGroupMembershipInForce reports whether a stored membership row would
 // still pass the write-side CheckPermission for the user who wrote it: that
 // user owns the server or is an admin. Server ownership can change after the
-// row was written (ServerTransfer rewrites Server.UserID only), and the row
-// must not keep the server in its former owner's group. Same rule as
-// cronCanSendToServer.
+// row was written, and the row must not keep the server in its former owner's
+// group. Same rule as cronCanSendToServer.
 func serverGroupMembershipInForce(row *model.ServerGroupServer, server *model.Server) bool {
 	if server == nil {
 		return false

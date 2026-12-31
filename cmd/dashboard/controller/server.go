@@ -205,14 +205,6 @@ func batchDeleteServer(c *gin.Context) (any, error) {
 	}
 	singleton.AlertsLock.Unlock()
 
-	// Cancel any in-flight transfers BEFORE the in-memory ServerShared
-	// entry is dropped: the order shortens the window in which a
-	// concurrent Retry/Register could install a fresh pending entry for
-	// the same serverID and have it wiped by the cleanup. The
-	// transferID-guarded delete inside OnServersDeleted is the
-	// authoritative protection against that race; the ordering here is
-	// belt and braces.
-	singleton.ServerTransferShared.OnServersDeleted(deleted)
 	singleton.ServerShared.Delete(deleted)
 	singleton.DeleteServerSnapshots(deleted)
 	return nil, nil

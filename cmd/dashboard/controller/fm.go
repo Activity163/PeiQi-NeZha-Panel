@@ -39,7 +39,6 @@ func limitFileManagerWebSocketInput(conn websocketReadLimiter) {
 // @Success 200 {object} model.CreateFMResponse
 // @Router /file [post]
 func createFM(c *gin.Context) (*model.CreateFMResponse, error) {
-	prepareAgentcompatCapabilityHeader(c)
 	idStr := c.Query("id")
 	id, err := strconv.ParseUint(idStr, 10, 64)
 	if err != nil {
@@ -71,10 +70,10 @@ func createFM(c *gin.Context) (*model.CreateFMResponse, error) {
 		return nil, err
 	}
 
-	cleanup, err := createIOStreamWithAgentcompatCapability(c, streamId, getUid(c), server.ID, rpc.AgentCompatCapabilityFileManager)
-	if err != nil {
+	if err := rpc.NezhaHandlerSingleton.CreateStream(streamId, getUid(c), server.ID); err != nil {
 		return nil, err
 	}
+	cleanup := func() { _ = rpc.NezhaHandlerSingleton.CloseStream(streamId) }
 
 	fmData, err := json.Marshal(&model.TaskFM{
 		StreamID: streamId,
@@ -137,9 +136,7 @@ func fmStream(c *gin.Context) (any, error) {
 	})
 	stopPing := startWebsocketPingTicker(c.Request.Context(), time.Second*10, pingTransport)
 
-	deregisterPAT := registerPATConnection(c, func() { _ = pingTransport.Close() })
-	defer deregisterPAT()
-	// Join the ping worker before PAT and WebSocket cleanup can close its writer.
+	// Join the ping worker before WebSocket cleanup can close its writer.
 	defer stopPing()
 
 	if err = rpc.NezhaHandlerSingleton.UserConnected(streamId, conn); err != nil {

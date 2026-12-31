@@ -40,11 +40,7 @@ func setupControllerTestWithDatabase(t *testing.T, databasePath string) (func(),
 	originalServer := singleton.ServerShared
 	originalConf := singleton.Conf
 	originalLocalizer := singleton.Localizer
-	originalPATRegistry := patConnectionRegistryShared
 	singleton.Localizer = i18n.NewLocalizer("en_US", "nezha", "translations", i18n.Translations)
-	// Fresh per test: the DB resets token IDs to 1 each run, so a stale
-	// revoke tombstone from a prior test would otherwise cancel a reused id.
-	patConnectionRegistryShared = newPATConnectionRegistry()
 	db, err := gorm.Open(sqlite.Open(databasePath), &gorm.Config{})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
@@ -75,7 +71,6 @@ func setupControllerTestWithDatabase(t *testing.T, databasePath string) (func(),
 		singleton.ServerShared = originalServer
 		singleton.Conf = originalConf
 		singleton.Localizer = originalLocalizer
-		patConnectionRegistryShared = originalPATRegistry
 	}
 	return cleanup, user.ID
 }
@@ -132,8 +127,6 @@ func newProductionRouterTest(t *testing.T) *productionRouterTest {
 
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	oldParser := dashboardCredentialJWTParser
-	t.Cleanup(func() { dashboardCredentialJWTParser = oldParser })
 	routers(router, fstest.MapFS{})
 	env := &productionRouterTest{router: router}
 	env.admin = env.login(t, &admin)

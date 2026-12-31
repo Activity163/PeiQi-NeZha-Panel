@@ -3,7 +3,6 @@ package controller
 import (
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -16,8 +15,7 @@ import (
 // same-site siblings, sub-domain XSS pivots, header method override quirks,
 // or the various legacy edge cases. The middleware below is the double
 // -submit cookie pattern: require X-CSRF-Token whose value matches the
-// `nz-csrf` cookie. PAT bearer requests bypass the gate (they don't carry
-// the cookie at all and are already authenticated stateless).
+// `nz-csrf` cookie. A forged bearer header cannot bypass the gate.
 func TestCSRFMiddleware_AllowsSafeMethodsWithoutToken(t *testing.T) {
 	mw := csrfMiddleware()
 	for _, m := range []string{"GET", "HEAD", "OPTIONS"} {
@@ -120,18 +118,6 @@ func TestCSRFMiddleware_RejectsMismatchedHeader(t *testing.T) {
 	mw(c)
 	if !c.IsAborted() || w.Code != http.StatusForbidden {
 		t.Fatalf("mismatched csrf token must abort 403, got aborted=%v code=%d", c.IsAborted(), w.Code)
-	}
-}
-
-func TestCSRFMiddleware_AuthenticatedPATBypassesCheck(t *testing.T) {
-	mw := csrfMiddleware()
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest("POST", "/mcp", strings.NewReader("{}"))
-	c.Set(apiTokenCtxKey, &model.APIToken{ID: 1})
-	mw(c)
-	if c.IsAborted() {
-		t.Fatal("authenticated PAT must bypass CSRF — stateless auth")
 	}
 }
 

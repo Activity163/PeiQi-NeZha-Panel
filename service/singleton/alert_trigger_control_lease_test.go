@@ -24,9 +24,9 @@ func TestAlertCommandKeepsControlAfterSendTimeout(t *testing.T) {
 	server.SetTaskStream(stream)
 	replaceServerSharedForSecurityTest(t, server)
 	replaceUserInfoMapForSecurityTest(t, map[uint64]model.UserInfo{100: {Role: model.RoleMember}})
-	previousCron, previousTransfer := CronShared, ServerTransferShared
-	CronShared, ServerTransferShared = nil, nil
-	t.Cleanup(func() { CronShared, ServerTransferShared = previousCron, previousTransfer })
+	previousCron := CronShared
+	CronShared = nil
+	t.Cleanup(func() { CronShared = previousCron })
 	CronTrigger(&model.Cron{Common: model.Common{ID: 42, UserID: 100}, Cover: model.CronCoverAlertTrigger}, server.ID)()
 	<-stream.entered
 	lock := &serverControlLocks[server.ID%uint64(len(serverControlLocks))]
@@ -38,5 +38,5 @@ func TestAlertCommandKeepsControlAfterSendTimeout(t *testing.T) {
 	// Wait for the actual sender's lease cleanup before restoring global fixtures.
 	lock.Lock()
 	lock.Unlock()
-	require.False(t, admittedTransition, "ownership transition was admitted while the alert command was still sending")
+	require.False(t, admittedTransition, "server control was admitted while the alert command was still sending")
 }

@@ -110,7 +110,7 @@ func TestServiceSentinelDeleteDoesNotHoldLocksWhileUnregistering(t *testing.T) {
 }
 
 func TestOnUserDeleteDoesNotHoldUserLockWhileUnregistering(t *testing.T) {
-	_, cleanup := setupOnUserDeleteFixture(t)
+	cleanup := setupOnUserDeleteFixture(t)
 	defer cleanup()
 
 	const user = uint64(100)
