@@ -347,6 +347,10 @@ func fallbackToFrontend(frontendDist fs.FS) func(*gin.Context) {
 			c.Header("ETag", fmt.Sprintf(`"%x"`, etag))
 			c.Header("Cache-Control", "no-cache")
 			modified = time.Time{}
+		} else if strings.HasPrefix(name, "assets/") {
+			// Bundled assets under assets/ all carry a content hash in their filename
+			// (go:embed files have zero ModTime), so they are safe to cache immutably.
+			c.Header("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		var writer http.ResponseWriter = c.Writer
 		// Only override the status for SPA error pages. Rewriting a real asset's
