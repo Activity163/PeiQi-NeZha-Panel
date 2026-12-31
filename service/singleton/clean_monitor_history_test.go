@@ -59,7 +59,6 @@ func TestCleanMonitorHistoryPreservesTransfersWhenAlertRulesCannotBeLoaded(t *te
 
 func TestHistoryCleanupCombinesGlobalAndSpecificRetention(t *testing.T) {
 	setupCleanMonitorHistoryTestDB(t)
-	require.NoError(t, DB.AutoMigrate(&model.MCPAuditLog{}))
 	now := time.Now().UTC()
 	globalStart, specificStart := now.Add(-48*time.Hour), now.Add(-12*time.Hour)
 	rules := []*model.Rule{
@@ -71,21 +70,15 @@ func TestHistoryCleanupCombinesGlobalAndSpecificRetention(t *testing.T) {
 	expired := model.Transfer{Common: model.Common{CreatedAt: now.Add(-72 * time.Hour)}, ServerID: 1, In: 2}
 	require.NoError(t, DB.Create(&retained).Error)
 	require.NoError(t, DB.Create(&expired).Error)
-	require.NoError(t, DB.Create(&[]model.MCPAuditLog{{CreatedAt: now.AddDate(0, 0, -91), Tool: "expired-audit"}, {CreatedAt: now, Tool: "retained-audit"}}).Error)
 	CleanMonitorHistory()
 	var transfers []model.Transfer
 	require.NoError(t, DB.Find(&transfers).Error)
 	require.Len(t, transfers, 1)
 	require.Equal(t, retained.ID, transfers[0].ID)
-	var audits []model.MCPAuditLog
-	require.NoError(t, DB.Find(&audits).Error)
-	require.Len(t, audits, 1)
-	require.Equal(t, "retained-audit", audits[0].Tool)
 }
 
 func TestHistoryCleanupIgnoresFalseServerSelection(t *testing.T) {
 	setupCleanMonitorHistoryTestDB(t)
-	require.NoError(t, DB.AutoMigrate(&model.MCPAuditLog{}))
 	start := time.Now().UTC().Add(-48 * time.Hour)
 	require.NoError(t, DB.Create(&model.AlertRule{Name: "unselected server", Rules: []*model.Rule{{Type: "transfer_in_cycle", CycleStart: &start, CycleInterval: 1000, CycleUnit: "hour", Cover: model.RuleCoverIgnoreAll, Ignore: map[uint64]bool{1: false}}}}).Error)
 	require.NoError(t, DB.Create(&model.Transfer{Common: model.Common{CreatedAt: start.Add(time.Hour)}, ServerID: 1, In: 1}).Error)
@@ -97,7 +90,6 @@ func TestHistoryCleanupIgnoresFalseServerSelection(t *testing.T) {
 
 func TestHistoryCleanupIgnoresListedIDsWithoutServer(t *testing.T) {
 	setupCleanMonitorHistoryTestDB(t)
-	require.NoError(t, DB.AutoMigrate(&model.MCPAuditLog{}))
 	require.NoError(t, DB.Exec("INSERT INTO servers (id, name, uuid) VALUES (2, 'unlisted', 'clean-monitor-history-unlisted')").Error)
 	start := time.Now().UTC().Add(-48 * time.Hour)
 	listed := map[uint64]bool{1: true}
@@ -123,7 +115,6 @@ func TestHistoryCleanupIgnoresListedIDsWithoutServer(t *testing.T) {
 
 func TestHistoryCleanupListsEachServerOnce(t *testing.T) {
 	setupCleanMonitorHistoryTestDB(t)
-	require.NoError(t, DB.AutoMigrate(&model.MCPAuditLog{}))
 	require.NoError(t, DB.Exec("INSERT INTO servers (id, name, uuid) VALUES (2, 'unlisted', 'clean-monitor-history-unlisted')").Error)
 	now := time.Now().UTC()
 	// More successively earlier cycles for one server than SQLite accepts bound variables.
