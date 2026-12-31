@@ -35,10 +35,10 @@ func setupOptionalAuthRouter(t *testing.T, plainToken string) *httptest.Server {
 }
 
 func TestOptionalAuth_PATWithoutScopeIsDenied(t *testing.T) {
-	cleanup, uid := setupMCPTest(t)
+	cleanup, uid := setupControllerTest(t)
 	defer cleanup()
 
-	_, plain := mkToken(t, uid, []string{model.ScopeNotificationRead}, nil)
+	_, plain := makeTestPAT(t, uid, []string{model.ScopeNotificationRead}, nil)
 	ts := setupOptionalAuthRouter(t, plain)
 
 	for _, path := range []string{
@@ -53,10 +53,10 @@ func TestOptionalAuth_PATWithoutScopeIsDenied(t *testing.T) {
 }
 
 func TestOptionalAuth_PATWithMatchingScopeAllowed(t *testing.T) {
-	cleanup, uid := setupMCPTest(t)
+	cleanup, uid := setupControllerTest(t)
 	defer cleanup()
 
-	_, plain := mkToken(t, uid, []string{model.ScopeInventoryRead, model.ScopeServerRead, model.ScopeServiceRead}, nil)
+	_, plain := makeTestPAT(t, uid, []string{model.ScopeInventoryRead, model.ScopeServerRead, model.ScopeServiceRead}, nil)
 	ts := setupOptionalAuthRouter(t, plain)
 
 	for _, path := range []string{

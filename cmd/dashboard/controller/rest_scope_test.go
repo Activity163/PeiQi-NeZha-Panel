@@ -17,9 +17,9 @@ import (
 // setupRESTScopeTest 准备一个 PAT + 一个最小路由表，用于测 REST scope enforce。
 func setupRESTScopeTest(t *testing.T) (*httptest.Server, *model.APIToken, string, func()) {
 	t.Helper()
-	cleanupBase, uid := setupMCPTest(t)
+	cleanupBase, uid := setupControllerTest(t)
 
-	tok, plain := mkToken(t, uid, []string{model.ScopeInventoryRead}, nil)
+	tok, plain := makeTestPAT(t, uid, []string{model.ScopeInventoryRead}, nil)
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -93,10 +93,10 @@ func TestREST_SelfManagementForbidsPAT(t *testing.T) {
 }
 
 func TestREST_PATWildcardCoversAllVerbs(t *testing.T) {
-	cleanupBase, uid := setupMCPTest(t)
+	cleanupBase, uid := setupControllerTest(t)
 	defer cleanupBase()
 
-	tok, plain := mkToken(t, uid, []string{"nezha:server:*"}, nil)
+	tok, plain := makeTestPAT(t, uid, []string{"nezha:server:*"}, nil)
 	_ = tok
 
 	gin.SetMode(gin.TestMode)
@@ -128,10 +128,10 @@ func TestREST_PATWildcardCoversAllVerbs(t *testing.T) {
 }
 
 func TestREST_NezhaAllGrantsEverything(t *testing.T) {
-	cleanupBase, uid := setupMCPTest(t)
+	cleanupBase, uid := setupControllerTest(t)
 	defer cleanupBase()
 
-	_, plain := mkToken(t, uid, []string{model.ScopeNezhaAll}, nil)
+	_, plain := makeTestPAT(t, uid, []string{model.ScopeNezhaAll}, nil)
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -149,7 +149,7 @@ func TestREST_NezhaAllGrantsEverything(t *testing.T) {
 }
 
 func TestREST_NoAuthGoesToJWTChain(t *testing.T) {
-	cleanupBase, _ := setupMCPTest(t)
+	cleanupBase, _ := setupControllerTest(t)
 	defer cleanupBase()
 
 	jwtCalled := false
@@ -174,7 +174,7 @@ func TestREST_NoAuthGoesToJWTChain(t *testing.T) {
 }
 
 func TestREST_BadPATShortCircuitsBeforeJWT(t *testing.T) {
-	cleanupBase, _ := setupMCPTest(t)
+	cleanupBase, _ := setupControllerTest(t)
 	defer cleanupBase()
 
 	jwtCalled := false

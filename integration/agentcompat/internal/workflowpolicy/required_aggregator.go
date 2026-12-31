@@ -19,6 +19,11 @@ func (c *checker) checkRequiredAggregator(jobs *yaml.Node) {
 		return
 	}
 	requiredJobs := []string{"tests", "linux-race-quality", "agentcompat-stress"}
+	if c.repository == RepositoryNezha {
+		// The lean Panel runs the cross-repo smoke instead of the retired
+		// upstream agent compatibility stress job.
+		requiredJobs = []string{"tests", "linux-race-quality", "lean-e2e-smoke"}
+	}
 	aggregator, hasAggregator := mappingValue(jobs, aggregatorName)
 	if !hasAggregator || aggregator.Kind != yaml.MappingNode {
 		c.reject(RuleWorkflowStructure, at("$.jobs."+aggregatorName, jobs), "required quality aggregator is missing")

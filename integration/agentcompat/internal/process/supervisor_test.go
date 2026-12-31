@@ -66,6 +66,10 @@ func TestSupervisor_RunsChildWithConfiguredCredential(t *testing.T) {
 	requireNoError(t, err)
 	executablePath := filepath.Join(credentialDirectory, "process-helper")
 	requireNoError(t, os.WriteFile(executablePath, testBinary, 0o755))
+	// os.WriteFile applies the process umask; the credentialed child runs as
+	// uid 65534 and must still be able to execute the helper when tests run
+	// under a restrictive umask such as 077.
+	requireNoError(t, os.Chmod(executablePath, 0o755))
 	uncredentialed := newHelperSupervisor(t.Context(), "credential", []string{helperMarkerEnv + "=" + marker})
 	uncredentialed.spec.Path = executablePath
 	requireNoError(t, uncredentialed.Start())

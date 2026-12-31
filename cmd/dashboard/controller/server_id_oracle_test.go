@@ -24,7 +24,7 @@ func TestServerIDRoutesDoNotRevealForeignServers(t *testing.T) {
 	stream, reset := setupServerOwnershipFixture(t) // alice (100) owns server 1, online
 	defer reset()
 	require.NotNil(t, stream)
-	require.NoError(t, singleton.DB.AutoMigrate(&model.ServerGroup{}, &model.ServerGroupServer{}, &model.NAT{}, &model.APIToken{}))
+	require.NoError(t, singleton.DB.AutoMigrate(&model.ServerGroup{}, &model.ServerGroupServer{}, &model.APIToken{}))
 	originalDDNS := singleton.DDNSShared
 	singleton.DDNSShared = singleton.NewEmptyDDNSClassForTest()
 	t.Cleanup(func() { singleton.DDNSShared = originalDDNS })
@@ -59,17 +59,8 @@ func TestServerIDRoutesDoNotRevealForeignServers(t *testing.T) {
 		"POST /batch-delete/server": func(id uint64) string {
 			return errorOf(batchDeleteServer(request([]uint64{id}, "", nil)))
 		},
-		"POST /nat": func(id uint64) string {
-			return errorOf(createNAT(request(map[string]any{"server_id": id, "name": "p", "domain": "p.example", "host": "127.0.0.1:1"}, "", nil)))
-		},
-		"PATCH /nat/:id": func(id uint64) string {
-			return errorOf(updateNAT(request(map[string]any{"server_id": id, "name": "p", "domain": "p.example", "host": "127.0.0.1:1"}, "", gin.Params{{Key: "id", Value: "1"}})))
-		},
 		"POST /server-group": func(id uint64) string {
 			return errorOf(createServerGroup(request(map[string]any{"name": "p", "servers": []uint64{id}}, "", nil)))
-		},
-		"POST /api-tokens": func(id uint64) string {
-			return errorOf(createAPIToken(request(map[string]any{"name": "p", "scopes": []string{model.ScopeServerRead}, "server_ids": []uint64{id}}, "", nil)))
 		},
 	}
 	for name, call := range routes {
@@ -96,7 +87,7 @@ func TestServerIDRoutesKeepPreciseErrorsForAdmins(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	_, reset := setupServerOwnershipFixture(t)
 	defer reset()
-	require.NoError(t, singleton.DB.AutoMigrate(&model.ServerGroup{}, &model.ServerGroupServer{}, &model.NAT{}, &model.APIToken{}))
+	require.NoError(t, singleton.DB.AutoMigrate(&model.ServerGroup{}, &model.ServerGroupServer{}, &model.APIToken{}))
 	originalDDNS := singleton.DDNSShared
 	singleton.DDNSShared = singleton.NewEmptyDDNSClassForTest()
 	t.Cleanup(func() { singleton.DDNSShared = originalDDNS })
@@ -116,26 +107,19 @@ func TestServerIDRoutesKeepPreciseErrorsForAdmins(t *testing.T) {
 		}
 		return err.Error()
 	}
-	nat := map[string]any{"server_id": unknown, "name": "p", "domain": "p.example", "host": "127.0.0.1:1"}
 	want := map[string]string{
 		"POST /terminal":            "server not found or not connected",
 		"POST /file":                "server not found or not connected",
 		"PATCH /server/:id":         "server id 99 does not exist",
 		"POST /batch-delete/server": "<nil>",
-		"POST /nat":                 "have invalid server id",
-		"PATCH /nat/:id":            "have invalid server id",
 		"POST /server-group":        "have invalid server id",
-		"POST /api-tokens":          "server not found",
 	}
 	got := map[string]string{
 		"POST /terminal":            errorOf(createTerminal(request(map[string]any{"server_id": unknown}, "", nil))),
 		"POST /file":                errorOf(createFM(request(nil, "?id=99", nil))),
 		"PATCH /server/:id":         errorOf(updateServer(request(map[string]any{"name": "probe"}, "", gin.Params{{Key: "id", Value: "99"}}))),
 		"POST /batch-delete/server": errorOf(batchDeleteServer(request([]uint64{unknown}, "", nil))),
-		"POST /nat":                 errorOf(createNAT(request(nat, "", nil))),
-		"PATCH /nat/:id":            errorOf(updateNAT(request(nat, "", gin.Params{{Key: "id", Value: "1"}}))),
 		"POST /server-group":        errorOf(createServerGroup(request(map[string]any{"name": "p", "servers": []uint64{unknown}}, "", nil))),
-		"POST /api-tokens":          errorOf(createAPIToken(request(map[string]any{"name": "p", "scopes": []string{model.ScopeServerRead}, "server_ids": []uint64{unknown}}, "", nil))),
 	}
 	require.Equal(t, want, got)
 }

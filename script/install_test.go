@@ -40,7 +40,9 @@ func runInstallScript(t *testing.T, script string, failDownload bool) (workDir, 
 		}
 	}
 
-	cmd := exec.Command("sh", scriptPath, "--flag", "value")
+	// Both installers declare a bash shebang and use bash-only options such
+	// as pipefail; /bin/sh is dash on Debian and Ubuntu runners.
+	cmd := exec.Command("bash", scriptPath, "--flag", "value")
 	cmd.Dir = workDir
 	cmd.Stdin = strings.NewReader("\n")
 	cmd.Env = append(os.Environ(),
@@ -57,7 +59,10 @@ func runInstallScript(t *testing.T, script string, failDownload bool) (workDir, 
 }
 
 func TestInstallScriptsDownloadToPrivateDirectory(t *testing.T) {
-	for _, script := range []string{"install.sh", "install_en.sh"} {
+	// install_en.sh is the bootstrap that downloads the upstream installer.
+	// install.sh is now the self-contained idempotent Panel installer and no
+	// longer delegates to a downloaded script.
+	for _, script := range []string{"install_en.sh"} {
 		t.Run(script, func(t *testing.T) {
 			workDir, tmpDir, stubDir, output, err := runInstallScript(t, script, false)
 			if err != nil {
@@ -95,7 +100,7 @@ func TestInstallScriptsDownloadToPrivateDirectory(t *testing.T) {
 }
 
 func TestInstallScriptsAbortOnFailedDownload(t *testing.T) {
-	for _, script := range []string{"install.sh", "install_en.sh"} {
+	for _, script := range []string{"install_en.sh"} {
 		t.Run(script, func(t *testing.T) {
 			workDir, tmpDir, _, output, err := runInstallScript(t, script, true)
 			if err == nil {

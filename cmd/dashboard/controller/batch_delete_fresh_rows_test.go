@@ -21,14 +21,13 @@ import (
 func TestBatchDeleteNeverRemovesOtherUsersFreshRows(t *testing.T) {
 	setupCoverPATFixture(t)
 	require.NoError(t, singleton.DB.AutoMigrate(
-		&model.Notification{}, &model.NotificationGroupNotification{}, &model.NAT{},
-		&model.AlertRule{}, &model.ServerGroup{}, &model.NotificationGroup{}, &model.ServerGroupServer{}, &model.Transfer{},
+		&model.Notification{}, &model.NotificationGroupNotification{},
+		&model.AlertRule{}, &model.ServerGroup{}, &model.NotificationGroup{}, &model.ServerGroupServer{},
+		&model.Transfer{}, &model.ServerTransfer{},
 	))
-	originalNAT := singleton.NATShared
-	singleton.NATShared = singleton.NewNATClass()
 	originalTransfer := singleton.ServerTransferShared
 	singleton.ServerTransferShared = singleton.NewServerTransferClass()
-	t.Cleanup(func() { singleton.NATShared, singleton.ServerTransferShared = originalNAT, originalTransfer })
+	t.Cleanup(func() { singleton.ServerTransferShared = originalTransfer })
 
 	const victim, member = uint64(1), uint64(100)
 	cases := []struct {
@@ -52,9 +51,6 @@ func TestBatchDeleteNeverRemovesOtherUsersFreshRows(t *testing.T) {
 		{"notification", func(id, owner uint64) any {
 			return &model.Notification{Common: model.Common{ID: id, UserID: owner}, Name: "n"}
 		}, batchDeleteNotification, false, false},
-		{"nat", func(id, owner uint64) any {
-			return &model.NAT{Common: model.Common{ID: id, UserID: owner}, Name: "nat", Domain: "nat-" + strconv.FormatUint(id, 10) + ".example"}
-		}, batchDeleteNAT, false, false},
 		{"alert-rule", func(id, owner uint64) any {
 			return &model.AlertRule{Common: model.Common{ID: id, UserID: owner}, Name: "a"}
 		}, batchDeleteAlertRule, true, false},

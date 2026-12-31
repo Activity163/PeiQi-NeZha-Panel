@@ -254,11 +254,11 @@ func TestReferenceLimits_RESTRequestBodyLimit(t *testing.T) {
 }
 
 func TestReferenceLimits_ProductionRouterLimitsAPIRequestBody(t *testing.T) {
-	session := setupMCPOAuthSession(t)
-	oversized := map[string]any{"name": strings.Repeat("x", restAPIRequestMaxBodyBytes)}
-	response := session.request(t, http.MethodPost, "/api/v1/service", oversized, true)
+	env := newProductionRouterTest(t)
+	oversized := `{"name":"` + strings.Repeat("x", restAPIRequestMaxBodyBytes) + `"}`
+	response := env.do(http.MethodPost, "/api/v1/service", oversized)
 	require.Contains(t, response.Body.String(), "request body too large", "routers() must mount the /api/v1 body limit")
 
-	accepted := session.request(t, http.MethodPost, "/api/v1/service", map[string]any{"name": "small"}, true)
+	accepted := env.do(http.MethodPost, "/api/v1/service", `{"name":"small"}`)
 	require.NotContains(t, accepted.Body.String(), "request body too large")
 }

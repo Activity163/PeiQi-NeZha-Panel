@@ -24,7 +24,7 @@ const (
 func setupResourceOracleFixture(t *testing.T) {
 	t.Helper()
 	t.Cleanup(setupTenancyTest(t))
-	oldConf, oldNAT, oldCron, oldLoc := singleton.Conf, singleton.NATShared, singleton.CronShared, singleton.Loc
+	oldConf, oldCron, oldLoc := singleton.Conf, singleton.CronShared, singleton.Loc
 	singleton.UserLock.Lock()
 	oldUsers := singleton.UserInfoMap
 	singleton.UserInfoMap = map[uint64]model.UserInfo{
@@ -33,7 +33,7 @@ func setupResourceOracleFixture(t *testing.T) {
 	}
 	singleton.UserLock.Unlock()
 	t.Cleanup(func() {
-		singleton.Conf, singleton.NATShared, singleton.Loc = oldConf, oldNAT, oldLoc
+		singleton.Conf, singleton.Loc = oldConf, oldLoc
 		if singleton.CronShared != nil {
 			singleton.CronShared.Close()
 		}
@@ -45,12 +45,11 @@ func setupResourceOracleFixture(t *testing.T) {
 
 	singleton.Loc = time.Local
 	singleton.Conf = &singleton.ConfigClass{Config: &model.Config{
-		ConfigDashboard:  model.ConfigDashboard{DashboardHost: "panel.example.invalid"},
-		NATMemberDomains: []string{"tunnel.example.invalid"},
+		ConfigDashboard: model.ConfigDashboard{DashboardHost: "panel.example.invalid"},
 	}}
 	db := singleton.DB
 	require.NoError(t, db.AutoMigrate(&model.Server{}, &model.Service{}, &model.ServerGroup{}, &model.ServerGroupServer{},
-		&model.NAT{}, &model.NotificationGroupNotification{}))
+		&model.NotificationGroupNotification{}))
 	admin := model.Common{ID: 1, UserID: resourceOracleAdmin}
 	require.NoError(t, db.Create(&model.Cron{Common: admin, Name: "admin task", Command: "echo admin",
 		TaskType: model.CronTypeTriggerTask, Cover: model.CronCoverAlertTrigger}).Error)
@@ -61,11 +60,8 @@ func setupResourceOracleFixture(t *testing.T) {
 	require.NoError(t, db.Create(&model.AlertRule{Common: admin, Name: "admin rule"}).Error)
 	require.NoError(t, db.Create(&model.ServerGroup{Common: admin, Name: "admin servers"}).Error)
 	require.NoError(t, db.Create(&model.NotificationGroup{Common: admin, Name: "admin notifications"}).Error)
-	require.NoError(t, db.Create(&model.DDNSProfile{Common: admin, Name: "admin ddns", Provider: "dummy"}).Error)
-	require.NoError(t, db.Create(&model.NAT{Common: admin, Name: "admin nat", ServerID: 1, Host: "203.0.113.1:80", Domain: "admin.example.invalid"}).Error)
 	singleton.ServerShared.InsertForTest(&model.Server{Common: model.Common{ID: 2, UserID: resourceOracleMember}, Name: "member server"})
 	singleton.CronShared = singleton.NewCronClass()
-	singleton.NATShared = singleton.NewNATClass()
 }
 
 // handlerError runs a handler as the caller and returns its error text. A
@@ -113,10 +109,6 @@ var resourceOracleUpdates = map[string]struct {
 		"duration": 30, "cover": model.RuleCoverAll}}}, ignoreResult(updateAlertRule)},
 	"PATCH /server-group/:id":       {map[string]any{"name": "p", "servers": []uint64{}}, ignoreResult(updateServerGroup)},
 	"PATCH /notification-group/:id": {map[string]any{"name": "p", "notifications": []uint64{}}, ignoreResult(updateNotificationGroup)},
-	"PATCH /ddns/:id": {map[string]any{"name": "p", "provider": "dummy", "domains": []string{"a.example.invalid"},
-		"max_retries": 3}, ignoreResult(updateDDNS)},
-	"PATCH /nat/:id": {map[string]any{"name": "p", "enabled": true, "server_id": 2, "host": "203.0.113.7:80",
-		"domain": "tunnel.example.invalid"}, ignoreResult(updateNAT)},
 }
 
 // A member must get one answer for another user's resource and for an ID
@@ -213,8 +205,6 @@ func TestResourceIDRoutesKeepPreciseErrorsForAdmins(t *testing.T) {
 		"PATCH /alert-rule/:id":         "alert id 9999 does not exist",
 		"PATCH /server-group/:id":       "group id 9999 does not exist",
 		"PATCH /notification-group/:id": "group id 9999 does not exist",
-		"PATCH /ddns/:id":               "profile id 9999 does not exist",
-		"PATCH /nat/:id":                "profile id 9999 does not exist",
 	}
 	got := map[string]string{}
 	for name, route := range resourceOracleUpdates {

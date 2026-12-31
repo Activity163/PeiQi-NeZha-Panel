@@ -30,8 +30,10 @@ func (c *checker) checkCheckout(path string, step *yaml.Node) {
 		c.reject(RuleRepositoryNotLiteral, at(path+".with.repository", repositoryNode), "checkout repository must be a literal")
 		return
 	}
-	if repository != string(RepositoryAgent) && repository != string(RepositoryNezha) {
-		detail := fmt.Sprintf("repository %q is not allowed; only nezhahq/agent and nezhahq/nezha are allowed", repository)
+	allowed := repository == string(RepositoryAgent) || repository == string(RepositoryNezha) ||
+		(c.repository == RepositoryNezha && repository == "Activity163/PeiQi-NeZha-Agent")
+	if !allowed {
+		detail := fmt.Sprintf("repository %q is not allowed; only the configured Nezha and Agent repositories are allowed", repository)
 		c.reject(RuleRepositoryNotAllowed, at(path+".with.repository", repositoryNode), detail)
 		return
 	}

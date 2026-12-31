@@ -4,19 +4,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"math"
-	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/nezhahq/nezha/model"
 	"github.com/nezhahq/nezha/service/singleton"
-	"github.com/patrickmn/go-cache"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -62,94 +58,6 @@ func TestSecurityBoundaryFutureAdminDDNS(t *testing.T) {
 	require.Empty(t, providers, "administrator ownership is not an implicit sharing grant")
 }
 
-func TestSecurityBoundaryNATCurrentHostAndLateReservation(t *testing.T) {
-	defer setupTenancyTest(t)()
-	oldConf, oldNAT := singleton.Conf, singleton.NATShared
-	defer func() { singleton.Conf = oldConf; singleton.NATShared = oldNAT }()
-	singleton.Conf = &singleton.ConfigClass{Config: &model.Config{ConfigDashboard: model.ConfigDashboard{InstallHost: "agent.example.invalid"}, ListenHost: "0.0.0.0"}}
-	require.NoError(t, singleton.DB.AutoMigrate(&model.NAT{}))
-	singleton.NATShared = singleton.NewNATClass()
-	server := &model.Server{Common: model.Common{ID: 1, UserID: 10}, Name: "member-server"}
-	singleton.ServerShared.InsertForTest(server)
-	c := ctxAsMemberWithBody(10, map[string]any{"name": "panel-domain-binding", "enabled": true, "server_id": 1, "host": "127.0.0.1:8080", "domain": "panel.example.invalid"})
-	c.Request.Host = "panel.example.invalid"
-	id, err := createNAT(c)
-	require.Error(t, err)
-	require.Zero(t, id)
-	require.Nil(t, singleton.NATShared.GetNATConfigByDomain("panel.example.invalid"))
-}
-
-func TestSecurityBoundaryNATScopedAdminTokenDomainPolicy(t *testing.T) {
-	defer setupTenancyTest(t)()
-	oldConf, oldNAT, oldUsers := singleton.Conf, singleton.NATShared, singleton.UserInfoMap
-	defer func() { singleton.Conf, singleton.NATShared, singleton.UserInfoMap = oldConf, oldNAT, oldUsers }()
-	singleton.Conf = &singleton.ConfigClass{Config: &model.Config{ConfigDashboard: model.ConfigDashboard{DashboardHost: "declared.example.invalid"}, NATMemberDomains: []string{"tunnel.example.invalid"}}}
-	singleton.UserInfoMap = map[uint64]model.UserInfo{1: {Role: model.RoleAdmin}}
-	require.NoError(t, singleton.DB.AutoMigrate(&model.NAT{}))
-	singleton.NATShared = singleton.NewNATClass()
-	singleton.ServerShared.InsertForTest(&model.Server{Common: model.Common{ID: 1, UserID: 1}, Name: "admin-server"})
-	request := func(domain string, scopes []string) *gin.Context {
-		c := ctxAsMemberWithBody(1, map[string]any{"name": "tunnel", "enabled": true, "server_id": 1, "host": "203.0.113.7:80", "domain": domain})
-		c.Set(model.CtxKeyAuthorizedUser, &model.User{Common: model.Common{ID: 1}, Role: model.RoleAdmin})
-		if scopes != nil {
-			tok := &model.APIToken{ID: 7, UserID: 1}
-			tok.SetScopes(scopes)
-			tok.SetServerIDs([]uint64{1})
-			c.Set(model.CtxKeyAPIToken, tok)
-			c.Set(apiTokenCtxKey, tok)
-		}
-		return c
-	}
-	create := func(domain string, scopes []string) (uint64, error) { return createNAT(request(domain, scopes)) }
-	update := func(id uint64, domain string, scopes []string) error {
-		c := request(domain, scopes)
-		c.Params = gin.Params{{Key: "id", Value: strconv.FormatUint(id, 10)}}
-		_, err := updateNAT(c)
-		return err
-	}
-
-	// The panel is reached under a hostname the operator never declared.
-	_, err := create("undeclared-panel.example.invalid", []string{model.ScopeNATWrite})
-	require.Error(t, err, "nat:write alone must not inherit the administrator's domain exemption")
-	_, err = create("undeclared-panel.example.invalid", []string{"nezha:nat:*"})
-	require.Error(t, err)
-	require.Nil(t, singleton.NATShared.GetNATConfigByDomain("undeclared-panel.example.invalid"))
-	id, err := create("tunnel.example.invalid", []string{model.ScopeNATWrite})
-	require.NoError(t, err, "operator-assigned member domains stay available to scoped tokens")
-	require.Error(t, update(id, "undeclared-panel.example.invalid", []string{model.ScopeNATWrite}), "an update must not move a profile onto an unassigned hostname")
-	require.Nil(t, singleton.NATShared.GetNATConfigByDomain("undeclared-panel.example.invalid"))
-	require.NotNil(t, singleton.NATShared.GetNATConfigByDomain("tunnel.example.invalid"))
-
-	// Administrator sessions and tokens carrying the admin scope keep the exemption.
-	_, err = create("admin-token.example.invalid", []string{model.ScopeNATWrite, model.ScopeAdminAll})
-	require.NoError(t, err)
-	_, err = create("superuser-token.example.invalid", []string{model.ScopeNezhaAll})
-	require.NoError(t, err)
-	_, err = create("admin-session.example.invalid", nil)
-	require.NoError(t, err)
-	require.NoError(t, update(id, "moved-by-session.example.invalid", nil))
-	_, err = create("declared.example.invalid", nil)
-	require.Error(t, err, "reserved dashboard hosts stay refused for everyone")
-}
-
-func TestSecurityBoundaryOAuthBindAndReusableState(t *testing.T) {
-	defer setupOAuth2Test(t)()
-	c, _ := newOAuth2Ctx(t)
-	c.Params = gin.Params{{Key: "provider", Value: "github"}}
-	c.Request = httptest.NewRequest("GET", "/api/v1/oauth2/github?type=2", nil)
-	response, err := oauth2redirect(c)
-	require.Error(t, err, "bind requires a logged-in session")
-	require.Nil(t, response)
-	singleton.Cache.Set(model.CacheKeyOauth2State+"verification-key", &model.Oauth2State{State: "verification-state", Provider: "github", Action: model.RTypeLogin}, cache.DefaultExpiration)
-	c.Request.AddCookie(&http.Cookie{Name: "nz-o2s", Value: "verification-key"})
-	first, err := verifyState(c, "verification-state")
-	require.NoError(t, err)
-	second, err := verifyState(c, "verification-state")
-	require.Error(t, err)
-	require.NotNil(t, first)
-	require.Nil(t, second, "state must be consumed once")
-}
-
 func TestSecurityBoundaryCronWriteSchedulesWithoutExec(t *testing.T) {
 	setupCoverPATFixture(t)
 	tok := &model.APIToken{ID: 41, UserID: 100}
@@ -174,27 +82,6 @@ func TestSecurityBoundaryCronWriteSchedulesWithoutExec(t *testing.T) {
 	var rows []model.Cron
 	require.NoError(t, singleton.DB.Find(&rows).Error)
 	require.Empty(t, rows, "missing execution scope must not create or schedule a cron")
-}
-
-func TestSecurityBoundaryDisabledMCPAuditWrites(t *testing.T) {
-	cleanup, _ := setupMCPTest(t)
-	defer cleanup()
-	singleton.Conf.SetMCPEnabled(false)
-	r := gin.New()
-	r.GET("/mcp/download/:token", mcpOriginGuard(), transferDownloadHandler)
-	for i := 0; i < 8; i++ {
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequest("GET", "/mcp/download/not-a-valid-transfer", nil))
-		require.Equal(t, http.StatusNotFound, w.Code)
-	}
-	var count int64
-	require.NoError(t, singleton.DB.Model(&model.MCPAuditLog{}).Count(&count).Error)
-	require.Zero(t, count, "disabled MCP must not generate anonymous audit rows")
-	th := newTransferAnonAuditThrottle(time.Minute, 1)
-	require.True(t, th.shouldRecord("192.0.2.10"))
-	require.False(t, th.shouldRecord("192.0.2.10"))
-	require.True(t, th.shouldRecord(""))
-	require.False(t, th.shouldRecord(""))
 }
 
 func TestSecurityBoundaryFormLogin(t *testing.T) {

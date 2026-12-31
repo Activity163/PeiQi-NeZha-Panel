@@ -34,10 +34,10 @@ func patRequestCtx(t *testing.T, tok *model.APIToken, uid uint64, method, path s
 }
 
 func TestREST_PATServerWhitelistBlocksOtherServer(t *testing.T) {
-	cleanup, uid := setupMCPTest(t)
+	cleanup, uid := setupControllerTest(t)
 	defer cleanup()
 
-	tok, _ := mkToken(t, uid, []string{model.ScopeServerRead}, []uint64{99})
+	tok, _ := makeTestPAT(t, uid, []string{model.ScopeServerRead}, []uint64{99})
 
 	srv, _ := singleton.ServerShared.Get(7)
 	require.NotNil(t, srv)
@@ -51,10 +51,10 @@ func TestREST_PATServerWhitelistBlocksOtherServer(t *testing.T) {
 }
 
 func TestREST_PATServerWhitelistBlocksSetConfig(t *testing.T) {
-	cleanup, uid := setupMCPTest(t)
+	cleanup, uid := setupControllerTest(t)
 	defer cleanup()
 
-	tok, _ := mkToken(t, uid, []string{model.ScopeServerWrite}, []uint64{99})
+	tok, _ := makeTestPAT(t, uid, []string{model.ScopeServerWrite}, []uint64{99})
 
 	c, _ := patRequestCtx(t, tok, uid, "POST", "/api/v1/server/config", model.ServerConfigForm{
 		Servers: []uint64{7},
@@ -65,10 +65,10 @@ func TestREST_PATServerWhitelistBlocksSetConfig(t *testing.T) {
 }
 
 func TestREST_PATServerWhitelistAllowsListedServer(t *testing.T) {
-	cleanup, uid := setupMCPTest(t)
+	cleanup, uid := setupControllerTest(t)
 	defer cleanup()
 
-	tok, _ := mkToken(t, uid, []string{model.ScopeServerRead}, []uint64{7})
+	tok, _ := makeTestPAT(t, uid, []string{model.ScopeServerRead}, []uint64{7})
 
 	c, _ := patRequestCtx(t, tok, uid, "GET", "/api/v1/server/config/7", nil)
 	c.Params = gin.Params{{Key: "id", Value: "7"}}

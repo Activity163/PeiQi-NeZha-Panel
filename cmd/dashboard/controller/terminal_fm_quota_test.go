@@ -36,7 +36,7 @@ const (
 // and a task stream that succeeds so that created streams stay in the registry.
 func setupQuotaTest(t *testing.T) (cleanup func(), successStream *failingRequestTaskStream) {
 	t.Helper()
-	cleanupFixture, _ := setupMCPTest(t)
+	cleanupFixture, _ := setupControllerTest(t)
 	originalHandler := rpc.NezhaHandlerSingleton
 	rpc.NezhaHandlerSingleton = rpc.NewNezhaHandler()
 	successStream = &failingRequestTaskStream{err: nil}

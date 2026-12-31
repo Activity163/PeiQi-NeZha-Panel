@@ -60,7 +60,7 @@ func newAuthorizedControllerContext(t *testing.T, method, target string, body an
 }
 
 func TestCreateTerminalReturnsSendErrorAndReleasesStreamCapacity(t *testing.T) {
-	cleanupFixture, _ := setupMCPTest(t)
+	cleanupFixture, _ := setupControllerTest(t)
 	defer cleanupFixture()
 	originalHandler := rpc.NezhaHandlerSingleton
 	rpc.NezhaHandlerSingleton = rpc.NewNezhaHandler()
@@ -81,7 +81,7 @@ func TestCreateTerminalReturnsSendErrorAndReleasesStreamCapacity(t *testing.T) {
 }
 
 func TestCreateFMReturnsSendErrorAndReleasesStreamCapacity(t *testing.T) {
-	cleanupFixture, _ := setupMCPTest(t)
+	cleanupFixture, _ := setupControllerTest(t)
 	defer cleanupFixture()
 	originalHandler := rpc.NezhaHandlerSingleton
 	rpc.NezhaHandlerSingleton = rpc.NewNezhaHandler()
@@ -106,17 +106,17 @@ func assertStreamCapacityReusable(t *testing.T, handler *rpc.NezhaHandler, userI
 	_, tracked := handler.StreamOwnership(streamID)
 	require.False(t, tracked, "failed task dispatch must not leave the replacement stream tracked")
 	for index := 0; index < 20; index++ {
-		require.NoError(t, handler.CreateStream(streamID+"-user-"+ctoa(uint64(index)), userID, serverID+uint64(index)))
+		require.NoError(t, handler.CreateStream(streamID+"-user-"+itoa(uint64(index)), userID, serverID+uint64(index)))
 	}
 	require.ErrorIs(t, handler.CreateStream(streamID+"-user-over", userID, serverID+100), rpc.ErrTooManyStreamsForUser)
 	for index := 0; index < 20; index++ {
-		require.NoError(t, handler.CloseStream(streamID+"-user-"+ctoa(uint64(index))))
+		require.NoError(t, handler.CloseStream(streamID+"-user-"+itoa(uint64(index))))
 	}
 	for index := 0; index < 40; index++ {
-		require.NoError(t, handler.CreateStream(streamID+"-server-"+ctoa(uint64(index)), userID+uint64(index)+1000, serverID+1000))
+		require.NoError(t, handler.CreateStream(streamID+"-server-"+itoa(uint64(index)), userID+uint64(index)+1000, serverID+1000))
 	}
 	require.ErrorIs(t, handler.CreateStream(streamID+"-server-over", userID+1000, serverID+1000), rpc.ErrTooManyStreamsForServer)
 	for index := 0; index < 40; index++ {
-		require.NoError(t, handler.CloseStream(streamID+"-server-"+ctoa(uint64(index))))
+		require.NoError(t, handler.CloseStream(streamID+"-server-"+itoa(uint64(index))))
 	}
 }

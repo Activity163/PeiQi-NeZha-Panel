@@ -20,16 +20,13 @@ import (
 )
 
 // PATCH /setting assigns a batch of settings and then persists them, while
-// PUT /database/history-retention and POST /frontend/activate marshal the same
-// Config: without a shared write lock the save runs over fields another
-// handler is still assigning, which -race reports and which could persist
-// half-applied settings. PATCH /setting and POST /frontend/activate also take
-// frontendSelectionMu: taken in opposite orders with the write lock, the two
-// deadlock and every frontend page then waits on frontendSelectionMu.
+// PUT /database/history-retention marshals the same Config: without a shared
+// write lock the save runs over fields another handler is still assigning,
+// which -race reports and which could persist half-applied settings.
 func TestSettingRoutesSerializeConfigWrites(t *testing.T) {
 	// A file-backed database: every pooled connection to ":memory:" would get
 	// its own empty database, so the history table would be missing at random.
-	cleanup, uid := setupMCPTestWithDatabase(t, filepath.Join(t.TempDir(), "sqlite.db"))
+	cleanup, uid := setupControllerTestWithDatabase(t, filepath.Join(t.TempDir(), "sqlite.db"))
 	defer cleanup()
 	cfgPath := installTestConfig(t)
 	require.NoError(t, singleton.DB.AutoMigrate(&model.ServiceHistory{}))
@@ -49,7 +46,6 @@ func TestSettingRoutesSerializeConfigWrites(t *testing.T) {
 	})
 	r.PATCH("/api/v1/setting", commonHandler(updateConfig))
 	r.PUT("/api/v1/database/history-retention", commonHandler(setHistoryRetention))
-	r.POST("/api/v1/frontend/activate", commonHandler(activateFrontend))
 	r.GET("/api/v1/setting", commonHandler(listConfig))
 
 	send := func(method, path string, body map[string]any) (bool, string) {
@@ -76,10 +72,10 @@ func TestSettingRoutesSerializeConfigWrites(t *testing.T) {
 		msg  string
 	}
 	const rounds = 50
-	failures := make(chan result, 3*rounds)
+	failures := make(chan result, 2*rounds)
 	var wg sync.WaitGroup
 	for i := range rounds {
-		wg.Add(3)
+		wg.Add(2)
 		go func(i int) {
 			defer wg.Done()
 			if ok, msg := send(http.MethodPatch, "/api/v1/setting", map[string]any{
@@ -98,15 +94,6 @@ func TestSettingRoutesSerializeConfigWrites(t *testing.T) {
 				failures <- result{"PUT /database/history-retention", msg}
 			}
 		}(i)
-		go func() {
-			defer wg.Done()
-			if ok, msg := send(http.MethodPost, "/api/v1/frontend/activate", map[string]any{
-				"path":     "user-dist-2",
-				"is_admin": false,
-			}); !ok {
-				failures <- result{"POST /frontend/activate", msg}
-			}
-		}()
 	}
 	done := make(chan struct{})
 	go func() {
@@ -134,7 +121,7 @@ func TestSettingRoutesSerializeConfigWrites(t *testing.T) {
 	assert.Equal(t, singleton.Conf.AutoHistoryRetentionDays(), reloaded.AutoHistoryRetentionDays(),
 		"the saved retention does not match the published one")
 
-	// The settings, and the frontend pages behind frontendSelectionMu, still answer.
+	// The settings route still answers after the concurrent writes.
 	ok, msg := send(http.MethodGet, "/api/v1/setting", nil)
 	assert.True(t, ok, "GET /setting after the concurrent writes: %s", msg)
 }
@@ -143,7 +130,7 @@ func TestSettingRoutesSerializeConfigWrites(t *testing.T) {
 // ignored IP notification servers as Save does: the IP change notification
 // reads that map, not the comma-separated setting.
 func TestUpdateConfigRefreshesIgnoredIPNotificationServers(t *testing.T) {
-	cleanup, uid := setupMCPTest(t)
+	cleanup, uid := setupControllerTest(t)
 	defer cleanup()
 	installTestConfig(t)
 

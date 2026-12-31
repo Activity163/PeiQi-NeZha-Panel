@@ -18,9 +18,9 @@ import (
 // 在 /api/v1 风格的小 router 上重现 PAT + scope mw，验证 enforcement。
 func setupRESTScopeServer(t *testing.T) (*httptest.Server, string, func()) {
 	t.Helper()
-	cleanupBase, uid := setupMCPTest(t)
+	cleanupBase, uid := setupControllerTest(t)
 
-	_, plain := mkToken(t, uid, []string{model.ScopeInventoryRead}, nil)
+	_, plain := makeTestPAT(t, uid, []string{model.ScopeInventoryRead}, nil)
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -110,7 +110,7 @@ func TestRESTScope_PATForbiddenOnSelfManagement(t *testing.T) {
 }
 
 func TestRESTScope_JWTUserSkipsScope(t *testing.T) {
-	cleanupBase, uid := setupMCPTest(t)
+	cleanupBase, uid := setupControllerTest(t)
 	defer cleanupBase()
 
 	gin.SetMode(gin.TestMode)
@@ -134,9 +134,9 @@ func TestRESTScope_JWTUserSkipsScope(t *testing.T) {
 }
 
 func TestRESTScope_NezhaAllUnlocksEverything(t *testing.T) {
-	cleanupBase, uid := setupMCPTest(t)
+	cleanupBase, uid := setupControllerTest(t)
 	defer cleanupBase()
-	_, plain := mkToken(t, uid, []string{model.ScopeNezhaAll}, nil)
+	_, plain := makeTestPAT(t, uid, []string{model.ScopeNezhaAll}, nil)
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -163,7 +163,7 @@ func TestRESTScope_NezhaAllUnlocksEverything(t *testing.T) {
 // --- WAF brute force ---
 
 func TestRESTScope_BadPATIncrementsWAFCounter(t *testing.T) {
-	cleanupBase, _ := setupMCPTest(t)
+	cleanupBase, _ := setupControllerTest(t)
 	defer cleanupBase()
 
 	gin.SetMode(gin.TestMode)
@@ -190,10 +190,10 @@ func TestRESTScope_BadPATIncrementsWAFCounter(t *testing.T) {
 }
 
 func TestRESTScope_GoodPATClearsWAFCounter(t *testing.T) {
-	cleanupBase, uid := setupMCPTest(t)
+	cleanupBase, uid := setupControllerTest(t)
 	defer cleanupBase()
 
-	_, plain := mkToken(t, uid, []string{model.ScopeInventoryRead}, nil)
+	_, plain := makeTestPAT(t, uid, []string{model.ScopeInventoryRead}, nil)
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()

@@ -39,17 +39,17 @@ func TestPolicy_RejectsInvalidRequiredAggregator(t *testing.T) {
 	}{
 		{
 			name:        "missing tests dependency",
-			currentText: "needs:\n      - tests\n      - linux-race-quality\n      - agentcompat-stress",
-			invalidText: "needs:\n      - linux-race-quality\n      - agentcompat-stress",
+			currentText: "needs:\n      - tests\n      - linux-race-quality\n      - lean-e2e-smoke",
+			invalidText: "needs:\n      - linux-race-quality\n      - lean-e2e-smoke",
 		},
 		{
 			name:        "extra dependency",
-			currentText: "      - agentcompat-stress\n    runs-on:",
-			invalidText: "      - agentcompat-stress\n      - unrelated-job\n    runs-on:",
+			currentText: "      - lean-e2e-smoke\n    runs-on:",
+			invalidText: "      - lean-e2e-smoke\n      - unrelated-job\n    runs-on:",
 		},
 		{
-			name:        "missing stress dependency",
-			currentText: "      - linux-race-quality\n      - agentcompat-stress",
+			name:        "missing smoke dependency",
+			currentText: "      - linux-race-quality\n      - lean-e2e-smoke",
 			invalidText: "      - linux-race-quality",
 		},
 		{
@@ -68,22 +68,22 @@ func TestPolicy_RejectsInvalidRequiredAggregator(t *testing.T) {
 			invalidText: "printf '%s success\\n' \"${{ needs.linux-race-quality.result }}\"",
 		},
 		{
-			name:        "stress result only mentioned",
-			currentText: "test \"${{ needs.agentcompat-stress.result }}\" = success",
-			invalidText: "printf '%s success\\n' \"${{ needs.agentcompat-stress.result }}\"",
+			name:        "smoke result only mentioned",
+			currentText: "test \"${{ needs.lean-e2e-smoke.result }}\" = success",
+			invalidText: "printf '%s success\\n' \"${{ needs.lean-e2e-smoke.result }}\"",
 		},
 		{
 			name: "success checks defined but not executed",
 			currentText: strings.Join([]string{
 				"test \"${{ needs.tests.result }}\" = success",
 				"test \"${{ needs.linux-race-quality.result }}\" = success",
-				"test \"${{ needs.agentcompat-stress.result }}\" = success",
+				"test \"${{ needs.lean-e2e-smoke.result }}\" = success",
 			}, "\n          "),
 			invalidText: strings.Join([]string{
 				"check_results() {",
 				"  test \"${{ needs.tests.result }}\" = success",
 				"  test \"${{ needs.linux-race-quality.result }}\" = success",
-				"  test \"${{ needs.agentcompat-stress.result }}\" = success",
+				"  test \"${{ needs.lean-e2e-smoke.result }}\" = success",
 				"}",
 			}, "\n          "),
 		},

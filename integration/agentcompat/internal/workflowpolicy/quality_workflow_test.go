@@ -31,9 +31,9 @@ func TestPolicy_NezhaQualityWorkflow(t *testing.T) {
 	// Then
 	triggers := mappingNodeValue(root, "on")
 	require.NotNil(t, mappingNodeValue(triggers, "merge_group"))
-	require.Equal(t, []string{"master"}, workflow.Triggers.Push.Branches)
+	require.Equal(t, []string{"main"}, workflow.Triggers.Push.Branches)
 	require.Empty(t, workflow.Triggers.Push.Paths)
-	require.Equal(t, []string{"master"}, workflow.Triggers.PullRequest.Branches)
+	require.Equal(t, []string{"main"}, workflow.Triggers.PullRequest.Branches)
 	require.Empty(t, workflow.Triggers.PullRequest.Paths)
 	require.Equal(t, map[string]string{"contents": "read"}, workflow.Permissions)
 	require.NotEmpty(t, workflow.Concurrency.Group)
@@ -42,7 +42,7 @@ func TestPolicy_NezhaQualityWorkflow(t *testing.T) {
 	require.Len(t, workflow.Jobs, 4)
 
 	ordinaryJob := workflow.Jobs["tests"]
-	require.Equal(t, []string{"ubuntu-latest", "windows-latest", "macos-latest"}, ordinaryJob.Strategy.Matrix.OS)
+	require.Equal(t, []string{"ubuntu-latest"}, ordinaryJob.Strategy.Matrix.OS)
 	require.NotNil(t, ordinaryJob.Strategy.FailFast)
 	require.False(t, *ordinaryJob.Strategy.FailFast)
 	require.Equal(t, "${{ matrix.os }}", ordinaryJob.RunsOn)
@@ -64,7 +64,13 @@ func TestPolicy_NezhaQualityWorkflow(t *testing.T) {
 	require.Equal(t, ordinaryJob.stepNamed(t, "Generate Swagger docs").Run, linuxJob.stepNamed(t, "Generate Swagger docs").Run)
 	require.Equal(t, "go test -mod=readonly -race -shuffle=on -count=1 ./...", linuxJob.stepNamed(t, "Race and shuffle tests").Run)
 	require.Equal(t, "go vet ./...", linuxJob.stepNamed(t, "Vet").Run)
-	require.Equal(t, "test -z \"$(git ls-files -co --exclude-standard '*.go' -z | xargs -0 gofmt -l)\"", linuxJob.stepNamed(t, "Check formatting").Run)
+	require.Equal(t, strings.Join([]string{
+		"unformatted=$(git ls-files -co --exclude-standard '*.go' -z | xargs -0 -r gofmt -l)",
+		"if [ -n \"$unformatted\" ]; then",
+		"  printf 'gofmt needed on:\\n%s\\n' \"$unformatted\" >&2",
+		"  exit 1",
+		"fi",
+	}, "\n"), strings.TrimSpace(linuxJob.stepNamed(t, "Check formatting").Run))
 	require.Equal(t, "go build ./cmd/dashboard", linuxJob.stepNamed(t, "Build dashboard").Run)
 	gosecStep := linuxJob.stepNamed(t, "Run Gosec Security Scanner")
 	require.Equal(t, "auto", gosecStep.Env.GoToolchain)
@@ -74,7 +80,7 @@ func TestPolicy_NezhaQualityWorkflow(t *testing.T) {
 	}, "\n"), strings.TrimSpace(gosecStep.Run))
 
 	require.Len(t, scalarValues(needs), 3)
-	require.ElementsMatch(t, []string{"tests", "linux-race-quality", "agentcompat-stress"}, scalarValues(needs))
+	require.ElementsMatch(t, []string{"tests", "linux-race-quality", "lean-e2e-smoke"}, scalarValues(needs))
 	require.Equal(t, "nezha-quality-required", workflow.Jobs["nezha-quality-required"].Name)
 	require.Equal(t, "${{ always() }}", mappingNodeValue(aggregator, "if").Value)
 	steps := mappingNodeValue(aggregator, "steps")
@@ -82,7 +88,7 @@ func TestPolicy_NezhaQualityWorkflow(t *testing.T) {
 	require.Equal(t, strings.Join([]string{
 		"test \"${{ needs.tests.result }}\" = success",
 		"test \"${{ needs.linux-race-quality.result }}\" = success",
-		"test \"${{ needs.agentcompat-stress.result }}\" = success",
+		"test \"${{ needs.lean-e2e-smoke.result }}\" = success",
 	}, "\n"), strings.TrimSpace(mappingNodeValue(steps.Content[0], "run").Value))
 }
 
@@ -138,6 +144,8 @@ type qualityEnv struct {
 	GoToolchain            string `yaml:"GOTOOLCHAIN"`
 	AgentcompatNezhaSource string `yaml:"AGENTCOMPAT_NEZHA_SOURCE"`
 	AgentcompatAgentSource string `yaml:"AGENTCOMPAT_AGENT_SOURCE"`
+	NezhaPanelDir          string `yaml:"NEZHA_PANEL_DIR"`
+	NezhaAgentDir          string `yaml:"NEZHA_AGENT_DIR"`
 }
 
 type qualityWith struct {

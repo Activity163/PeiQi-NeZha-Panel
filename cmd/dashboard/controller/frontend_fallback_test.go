@@ -137,7 +137,7 @@ func TestFallbackToFrontendServesSettingsPages(t *testing.T) {
 	t.Chdir(t.TempDir())
 	router := newFrontendFallbackTestRouter(t)
 
-	for _, page := range []string{"/dashboard/settings/backup", "/dashboard/settings/database"} {
+	for _, page := range []string{"/dashboard/settings", "/dashboard/settings/database"} {
 		w := performFrontendFallbackRequest(t, router, page)
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "admin index") {
 			t.Fatalf("%s status = %d body = %q, want 200 admin index", page, w.Code, w.Body.String())

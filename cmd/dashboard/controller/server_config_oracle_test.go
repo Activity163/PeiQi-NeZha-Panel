@@ -12,10 +12,10 @@ import (
 )
 
 func TestGetServerConfigForeignAndUnknownIDsAreIndistinguishable(t *testing.T) {
-	cleanup, _ := setupMCPTest(t)
+	cleanup, _ := setupControllerTest(t)
 	defer cleanup()
 	require.NoError(t, singleton.DB.Create(&model.User{Common: model.Common{ID: 200}, Username: "bob", Role: model.RoleMember}).Error)
-	tok, _ := mkToken(t, 200, []string{model.ScopeServerRead}, nil)
+	tok, _ := makeTestPAT(t, 200, []string{model.ScopeServerRead}, nil)
 
 	probe := func(id string) error {
 		c, _ := patRequestCtx(t, tok, 200, http.MethodGet, "/api/v1/server/config/"+id, nil)
@@ -32,10 +32,10 @@ func TestGetServerConfigForeignAndUnknownIDsAreIndistinguishable(t *testing.T) {
 }
 
 func TestSetServerConfigForeignAndUnknownIDsAreIndistinguishable(t *testing.T) {
-	cleanup, _ := setupMCPTest(t)
+	cleanup, _ := setupControllerTest(t)
 	defer cleanup()
 	require.NoError(t, singleton.DB.Create(&model.User{Common: model.Common{ID: 200}, Username: "bob", Role: model.RoleMember}).Error)
-	tok, _ := mkToken(t, 200, []string{model.ScopeServerWrite}, nil)
+	tok, _ := makeTestPAT(t, 200, []string{model.ScopeServerWrite}, nil)
 
 	probe := func(id uint64) error {
 		c, _ := patRequestCtx(t, tok, 200, http.MethodPost, "/api/v1/server/config", model.ServerConfigForm{

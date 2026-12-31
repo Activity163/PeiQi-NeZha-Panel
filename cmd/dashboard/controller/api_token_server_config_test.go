@@ -12,10 +12,10 @@ import (
 )
 
 func TestREST_ServerConfigRequiresWriteScope(t *testing.T) {
-	cleanup, uid := setupMCPTest(t)
+	cleanup, uid := setupControllerTest(t)
 	defer cleanup()
 
-	_, plain := mkToken(t, uid, []string{model.ScopeServerRead}, nil)
+	_, plain := makeTestPAT(t, uid, []string{model.ScopeServerRead}, nil)
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -34,10 +34,10 @@ func TestREST_ServerConfigRequiresWriteScope(t *testing.T) {
 }
 
 func TestREST_ServerConfigGrantedByWriteScope(t *testing.T) {
-	cleanup, uid := setupMCPTest(t)
+	cleanup, uid := setupControllerTest(t)
 	defer cleanup()
 
-	_, plain := mkToken(t, uid, []string{model.ScopeServerWrite}, nil)
+	_, plain := makeTestPAT(t, uid, []string{model.ScopeServerWrite}, nil)
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()

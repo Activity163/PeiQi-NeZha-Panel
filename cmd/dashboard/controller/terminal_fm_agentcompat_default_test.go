@@ -55,13 +55,13 @@ func TestDefaultCreateFMPreservesCapabilityHeaderAndLegacyDispatch(t *testing.T)
 
 func newDefaultCreateFixture(t *testing.T, method, target string, body any) (*rpc.NezhaHandler, *model.APIToken, *gin.Context) {
 	t.Helper()
-	cleanup, userID := setupMCPTest(t)
+	cleanup, userID := setupControllerTest(t)
 	t.Cleanup(cleanup)
 	handler := rpc.NewNezhaHandler()
 	originalHandler := rpc.NezhaHandlerSingleton
 	rpc.NezhaHandlerSingleton = handler
 	t.Cleanup(func() { rpc.NezhaHandlerSingleton = originalHandler })
-	token, _ := mkToken(t, userID, []string{model.ScopeServerRead}, nil)
+	token, _ := makeTestPAT(t, userID, []string{model.ScopeServerRead}, nil)
 	request := newAuthorizedControllerContext(t, method, target, body)
 	request.Set(apiTokenCtxKey, token)
 	request.Set(model.CtxKeyAPIToken, token)

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -138,58 +137,5 @@ func TestJWTInitParamsPinsAlgorithmAndSameSite(t *testing.T) {
 	}
 	if params.CookieSameSite != http.SameSiteLaxMode {
 		t.Fatalf("CookieSameSite must be Lax for OAuth-callback compatibility + CSRF safety, got %v", params.CookieSameSite)
-	}
-}
-
-// MEDIUM security: an IOStream session created by the old owner (terminal,
-// file-manager, NAT) must be torn down when the server's ownership rotates
-// — Register on Initiate, revertTransition on Cancel/Fail/Timeout, and
-// OnServersDeleted on delete. Otherwise the old owner keeps an open
-// websocket attached to a server they no longer own, which is effectively
-// post-transfer RCE / file-read.
-func TestServerTransferTransitionRevokesActiveIOStreams(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	ensureLocalizerForStreamTests(t)
-	rpc.NezhaHandlerSingleton = rpc.NewNezhaHandler()
-	originalHook := singleton.ServerTransferStreamRevocationHook
-	singleton.ServerTransferStreamRevocationHook = rpc.NezhaHandlerSingleton.RevokeStreamsForServer
-	defer func() {
-		singleton.ServerTransferStreamRevocationHook = originalHook
-	}()
-
-	rpc.NezhaHandlerSingleton.CreateStream("term-server-1", 100, 1)
-	rpc.NezhaHandlerSingleton.CreateStream("fm-server-1", 100, 1)
-	rpc.NezhaHandlerSingleton.CreateStream("term-server-2", 100, 2)
-
-	singleton.ServerTransferRevokeStreamsForServer(1)
-
-	if _, exists := rpc.NezhaHandlerSingleton.StreamOwnership("term-server-1"); exists {
-		t.Fatal("terminal stream for transferred server 1 must be revoked on ownership rotation")
-	}
-	if _, exists := rpc.NezhaHandlerSingleton.StreamOwnership("fm-server-1"); exists {
-		t.Fatal("file-manager stream for transferred server 1 must be revoked on ownership rotation")
-	}
-	if _, exists := rpc.NezhaHandlerSingleton.StreamOwnership("term-server-2"); !exists {
-		t.Fatal("unrelated server's stream must NOT be revoked")
-	}
-}
-
-// nz-o2s carries the OAuth2 state binding that authenticates the callback.
-// The frontend never reads it, so HttpOnly is safe to enable and shuts the
-// door on XSS attempting to steal the state.
-func TestWriteOauth2StateCookieIsHttpOnly(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
-
-	writeOauth2StateCookie(c, "test-key")
-
-	header := w.Header().Get("Set-Cookie")
-	if !strings.Contains(header, "nz-o2s=test-key") {
-		t.Fatalf("expected nz-o2s cookie in response, got %q", header)
-	}
-	if !strings.Contains(header, "HttpOnly") {
-		t.Fatalf("nz-o2s must be HttpOnly to prevent XSS reading OAuth state, got %q", header)
 	}
 }

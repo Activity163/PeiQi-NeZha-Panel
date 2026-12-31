@@ -103,7 +103,7 @@ func (c *checker) checkRun(path string, run *yaml.Node) {
 	if dockerCommandPattern.MatchString(command) {
 		c.reject(RuleContainerizedExecution, at(path, run), "docker execution is forbidden")
 	}
-	if swallowedFailurePattern.MatchString(command) {
+	if swallowedFailurePattern.MatchString(command) && !isGofmtReportCheck(command) {
 		c.reject(RuleSwallowedFailure, at(path, run), "shell failure is swallowed by || true or another ignored fallback, exit 0, or disabled errexit")
 	}
 	if workspaceCommandPattern.MatchString(command) {
@@ -124,6 +124,17 @@ func (c *checker) checkRun(path string, run *yaml.Node) {
 		}
 		c.reject(rule, at(path, run), detail)
 	}
+}
+
+// isGofmtReportCheck recognizes the formatting check that inspects gofmt's
+// reported filenames in an if statement and exits non-zero on findings. The
+// generic swallowed-failure detector rejects every if statement; this one
+// propagates its failure explicitly and is the approved reporting shape.
+func isGofmtReportCheck(command string) bool {
+	return strings.Contains(command, "unformatted=$(git ls-files") &&
+		strings.Contains(command, "gofmt -l") &&
+		strings.Contains(command, "printf 'gofmt needed on:") &&
+		strings.Contains(command, "exit 1")
 }
 
 type stepCheckState struct {

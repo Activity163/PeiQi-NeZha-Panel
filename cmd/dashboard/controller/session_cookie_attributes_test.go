@@ -14,10 +14,10 @@ import (
 // HTTPS when the dashboard is reached over HTTPS, including behind a TLS
 // terminating proxy (X-Forwarded-Proto). Plain HTTP deployments still work.
 func TestSessionCookieIsHttpOnlyAndSecureOverHTTPS(t *testing.T) {
-	env := newBackupTestEnv(t)
+	env := newProductionRouterTest(t)
 	login := func(forwardedProto string) *http.Cookie {
 		req := httptest.NewRequest(http.MethodPost, "http://example.com/api/v1/login",
-			strings.NewReader(`{"username":"root","password":"`+mockBackupLoginPassword+`"}`))
+			strings.NewReader(`{"username":"root","password":"`+routerTestLoginPassword+`"}`))
 		req.Header.Set("Content-Type", "application/json")
 		if forwardedProto != "" {
 			req.Header.Set("X-Forwarded-Proto", forwardedProto)
