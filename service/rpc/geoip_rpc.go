@@ -30,7 +30,7 @@ func (s *NezhaHandler) ReportGeoIP(ctx context.Context, report *pb.GeoIP) (*pb.G
 			geoIP.IP.IPv4Addr = ip
 		}
 	}
-	// Validate before DDNS, notification and state side effects, including fallback addresses.
+	// Validate before notification and state side effects, including fallback addresses.
 	for _, field := range []struct {
 		value *string
 		ipv4  bool
@@ -49,18 +49,13 @@ func (s *NezhaHandler) ReportGeoIP(ctx context.Context, report *pb.GeoIP) (*pb.G
 	if !ok || server == nil {
 		return nil, fmt.Errorf("server not found")
 	}
-	if server.EnableDDNS && joinedIP != "" && (server.GeoIP == nil || server.GeoIP.IP != geoIP.IP) {
-		if err := singleton.ServerShared.UpdateDDNS(server, &model.IP{IPv4Addr: geoIP.IP.IPv4Addr, IPv6Addr: geoIP.IP.IPv6Addr}); err != nil {
-			log.Printf("NEZHA>> Failed to update DDNS for server %d: %v", server.ID, err)
-		}
-	}
 	if server.GeoIP != nil && singleton.Conf.EnableIPChangeNotification &&
 		((singleton.Conf.Cover == model.ConfigCoverAll && !singleton.Conf.IgnoredIPNotificationServerIDs[clientID]) ||
 			(singleton.Conf.Cover == model.ConfigCoverIgnoreAll && singleton.Conf.IgnoredIPNotificationServerIDs[clientID])) &&
 		server.GeoIP.IP.Join() != "" && joinedIP != "" && server.GeoIP.IP != geoIP.IP &&
 		singleton.AllowIPChangeNotification(server) {
 		// 通知必须异步发：webhook 最长会等 10 分钟，同步发送会让这次上报超时，
-		// agent 重试后又触发一次 DDNS 更新和一条通知。频率已由上面的
+		// agent 重试后又触发一条通知。频率已由上面的
 		// AllowIPChangeNotification 限制。
 		message := fmt.Sprintf("[%s] %s, %s => %s", singleton.Localizer.T("IP Changed"), server.Name,
 			singleton.IPDesensitize(server.GeoIP.IP.Join()), singleton.IPDesensitize(joinedIP))

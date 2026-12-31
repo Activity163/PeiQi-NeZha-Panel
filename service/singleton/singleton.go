@@ -32,7 +32,6 @@ var (
 
 	ServerShared          *ServerClass
 	ServiceSentinelShared *ServiceSentinel
-	DDNSShared            *DDNSClass
 	NotificationShared    *NotificationClass
 	NATShared             *NATClass
 	CronShared            *CronClass
@@ -61,7 +60,6 @@ func LoadSingleton(bus chan<- *model.Service) (err error) {
 	initI18n() // 加载本地化服务
 	initUser() // 加载用户ID绑定表
 	NATShared = NewNATClass()
-	DDNSShared = NewDDNSClass()
 	NotificationShared = NewNotificationClass()
 	ServerShared = NewServerClass()
 	CronShared = NewCronClass()

@@ -32,7 +32,6 @@ func setupServerEditDeleteFixture(t *testing.T) {
 	originalLocalizer := singleton.Localizer
 	originalServer := singleton.ServerShared
 	originalTransfer := singleton.ServerTransferShared
-	originalDDNS := singleton.DDNSShared
 	originalUserInfo := singleton.UserInfoMap
 
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
@@ -50,7 +49,6 @@ func setupServerEditDeleteFixture(t *testing.T) {
 	singleton.UserLock.Unlock()
 	singleton.ServerShared = singleton.NewServerClass()
 	singleton.ServerTransferShared = singleton.NewServerTransferClass()
-	singleton.DDNSShared = singleton.NewEmptyDDNSClassForTest()
 
 	t.Cleanup(func() {
 		singleton.ServerTransferShared.Stop()
@@ -59,7 +57,6 @@ func setupServerEditDeleteFixture(t *testing.T) {
 		singleton.Localizer = originalLocalizer
 		singleton.ServerShared = originalServer
 		singleton.ServerTransferShared = originalTransfer
-		singleton.DDNSShared = originalDDNS
 		singleton.UserLock.Lock()
 		singleton.UserInfoMap = originalUserInfo
 		singleton.UserLock.Unlock()

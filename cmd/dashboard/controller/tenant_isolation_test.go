@@ -42,18 +42,15 @@ func setupTenancyTest(t *testing.T) func() {
 		&model.AlertRule{},
 		&model.NotificationGroup{},
 	))
-	originalDDNS := singleton.DDNSShared
 	originalNotif := singleton.NotificationShared
 	singleton.DB = db
 	singleton.ServerShared = singleton.NewEmptyServerClassForTest()
-	singleton.DDNSShared = singleton.NewEmptyDDNSClassForTest()
 	singleton.NotificationShared = singleton.NewEmptyNotificationClassForTest()
 	return func() {
 		_ = sqlDB.Close()
 		singleton.DB = originalDB
 		singleton.Localizer = originalLocalizer
 		singleton.ServerShared = originalServer
-		singleton.DDNSShared = originalDDNS
 		singleton.NotificationShared = originalNotif
 	}
 }

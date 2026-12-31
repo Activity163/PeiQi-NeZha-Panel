@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/nezhahq/nezha/model"
-	"github.com/nezhahq/nezha/pkg/backup"
 )
 
 var (
@@ -54,16 +53,20 @@ var historyCleanupPause = 50 * time.Millisecond
 
 // diskFreeFunc returns the free space of the file system holding dir. When
 // it fails, the space is unknown and callers do not check it; a full disk
-// is a measured 0, not an unknown. It shares the implementation of the
-// backup size checks; tests replace it.
-var diskFreeFunc = backup.DiskFree
+// is a measured 0, not an unknown. It is backed by diskFree (diskfree_unix.go
+// and diskfree_windows.go); tests replace it.
+var diskFreeFunc = diskFree
 
 // dbMaintenanceMu is held by the operations that rewrite large parts of the
-// database: the history cleanup, the SQLite maintenance (PerformMaintenance) and applying a
-// restore (backup.Options.DatabaseLock, from the pre-restore backup until the
-// restart). It is only taken with TryLock, so a request never waits behind a
-// long-running one.
+// database: the history cleanup, the SQLite maintenance (PerformMaintenance)
+// and online or restart VACUUM. It is only taken with TryLock, so a request
+// never waits behind a long-running one.
 var dbMaintenanceMu sync.Mutex
+
+// RequestRestart asks the dashboard to shut down gracefully so that its
+// supervisor (Docker restart policy, systemd Restart=) starts it again and
+// compaction of the database can proceed. main sets it.
+var RequestRestart func()
 
 // The last manual job (cleanup or compaction) and the last automatic
 // cleanup have a slot each, so neither replaces the result of the other.

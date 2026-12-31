@@ -63,18 +63,15 @@ func updateServer(c *gin.Context) (any, error) {
 	if err := c.ShouldBindJSON(&sf); err != nil {
 		return nil, err
 	}
-	// DDNSShared.CheckPermission 不去重；重复 ID 会让 UpdateDDNS 重复外呼
-	// （GHSA-8fgr-wx8p-v6q7）。必须在权限校验前规范化。
+	// 去重并规范化 DDNS 引用字段后再落库，约束存储集合的大小
+	// （GHSA-8fgr-wx8p-v6q7）。DDNS 运行时已移除，这些字段只作为普通服务器
+	// 配置保存，不再校验 profile 归属。
 	sf.DDNSProfiles = model.UniqueIDs(sf.DDNSProfiles)
 	overrideDomains, err := normalizeOverrideDDNSDomains(sf.OverrideDDNSDomains, sf.DDNSProfiles)
 	if err != nil {
 		return nil, err
 	}
 	sf.OverrideDDNSDomains = overrideDomains
-
-	if !singleton.DDNSShared.CheckPermission(c, slices.Values(sf.DDNSProfiles)) {
-		return nil, singleton.Localizer.ErrorT("permission denied")
-	}
 
 	var s model.Server
 	// For members, unknown and foreign IDs share one response so server IDs

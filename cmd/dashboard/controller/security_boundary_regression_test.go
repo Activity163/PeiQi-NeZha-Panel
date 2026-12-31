@@ -6,7 +6,6 @@ import (
 	"math"
 	"net/http/httptest"
 	"net/url"
-	"slices"
 	"strings"
 	"testing"
 
@@ -42,20 +41,6 @@ func TestSecurityBoundaryBlankPassword(t *testing.T) {
 	claims, err := authenticator()(c)
 	require.Error(t, err)
 	require.Nil(t, claims, "empty passwords must never create a session")
-}
-
-func TestSecurityBoundaryFutureAdminDDNS(t *testing.T) {
-	defer setupTenancyTest(t)()
-	originalUsers := singleton.UserInfoMap
-	singleton.UserInfoMap = map[uint64]model.UserInfo{10: {Role: model.RoleMember}, 999: {Role: model.RoleAdmin}}
-	defer func() { singleton.UserInfoMap = originalUsers }()
-	require.False(t, singleton.DDNSShared.CheckPermission(ctxAs(10, model.RoleMember), slices.Values([]uint64{7})))
-	profile := &model.DDNSProfile{Common: model.Common{ID: 7, UserID: 999}, Provider: model.ProviderDummy, AccessSecret: "synthetic-admin-ddns-secret"}
-	singleton.DDNSShared.InsertForTest(profile)
-	require.False(t, singleton.DDNSShared.CheckPermission(ctxAs(10, model.RoleMember), slices.Values([]uint64{7})), "the same ID is forbidden once it exists")
-	providers, err := singleton.DDNSShared.GetDDNSProvidersFromProfiles([]uint64{7}, &model.IP{IPv4Addr: "192.0.2.10"}, 10)
-	require.NoError(t, err)
-	require.Empty(t, providers, "administrator ownership is not an implicit sharing grant")
 }
 
 func TestSecurityBoundaryCronWriteSchedulesWithoutExec(t *testing.T) {

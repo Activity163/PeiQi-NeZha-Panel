@@ -85,15 +85,6 @@ func setupServerDDNSReferenceTest(t *testing.T) {
 	t.Helper()
 	setupCoverPATFixture(t)
 	require.NoError(t, singleton.DB.AutoMigrate(&model.DDNSProfile{}))
-	originalDDNS := singleton.DDNSShared
-	singleton.DDNSShared = singleton.NewEmptyDDNSClassForTest()
-	t.Cleanup(func() { singleton.DDNSShared = originalDDNS })
-	for _, id := range []uint64{7, 8} {
-		p := &model.DDNSProfile{}
-		p.ID = id
-		p.SetUserID(100)
-		singleton.DDNSShared.InsertForTest(p)
-	}
 	srv := model.Server{Name: "s"}
 	srv.ID = 1
 	srv.UserID = 100

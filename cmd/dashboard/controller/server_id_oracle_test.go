@@ -25,9 +25,6 @@ func TestServerIDRoutesDoNotRevealForeignServers(t *testing.T) {
 	defer reset()
 	require.NotNil(t, stream)
 	require.NoError(t, singleton.DB.AutoMigrate(&model.ServerGroup{}, &model.ServerGroupServer{}, &model.APIToken{}))
-	originalDDNS := singleton.DDNSShared
-	singleton.DDNSShared = singleton.NewEmptyDDNSClassForTest()
-	t.Cleanup(func() { singleton.DDNSShared = originalDDNS })
 
 	const bob = uint64(200)
 	const foreignOnline, unknown = uint64(1), uint64(99)
@@ -88,9 +85,6 @@ func TestServerIDRoutesKeepPreciseErrorsForAdmins(t *testing.T) {
 	_, reset := setupServerOwnershipFixture(t)
 	defer reset()
 	require.NoError(t, singleton.DB.AutoMigrate(&model.ServerGroup{}, &model.ServerGroupServer{}, &model.APIToken{}))
-	originalDDNS := singleton.DDNSShared
-	singleton.DDNSShared = singleton.NewEmptyDDNSClassForTest()
-	t.Cleanup(func() { singleton.DDNSShared = originalDDNS })
 
 	const unknown = uint64(99)
 	request := func(body any, query string, params gin.Params) *gin.Context {

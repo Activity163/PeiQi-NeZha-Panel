@@ -16,15 +16,12 @@ import (
 	"sync/atomic"
 	_ "time/tzdata"
 
-	"github.com/gin-gonic/gin"
 	"github.com/ory/graceful"
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/nezhahq/nezha/cmd/dashboard/controller"
-	"github.com/nezhahq/nezha/cmd/dashboard/controller/waf"
 	"github.com/nezhahq/nezha/cmd/dashboard/rpc"
 	"github.com/nezhahq/nezha/model"
-	"github.com/nezhahq/nezha/pkg/backup"
 	"github.com/nezhahq/nezha/pkg/grpcx"
 	"github.com/nezhahq/nezha/pkg/idcodec"
 	"github.com/nezhahq/nezha/pkg/utils"
@@ -168,14 +165,6 @@ func main() {
 		os.Exit(0)
 	}
 
-	// A restore staged from the dashboard is swapped in before the config
-	// and the database are opened; a restore whose start never completed is
-	// rolled back here.
-	restoreBoot, err := backup.BootRestore(dashboardCliParam.ConfigFile, dashboardCliParam.DatabaseLocation)
-	if err != nil {
-		log.Fatal(err)
-	}
-
 	serviceSentinelDispatchBus := make(chan *model.Service)
 	if err := utils.FirstError(singleton.InitFrontendTemplates,
 		func() error { return singleton.InitConfigFromPath(dashboardCliParam.ConfigFile) },
@@ -193,30 +182,28 @@ func main() {
 		// else uses the database or anything serves.
 		func() error { singleton.RunPendingVacuum(); return nil },
 		singleton.InitTSDB,
-		func() error { return initSystem(serviceSentinelDispatchBus) },
-		func() error {
-			return singleton.InitBackup(dashboardCliParam.ConfigFile, dashboardCliParam.DatabaseLocation)
-		}); err != nil {
-		// Put the previous data back so that the next start (by the
-		// supervisor) runs with it; the failure is shown after login.
-		log.Fatal(finishRestoreStartup(restoreBoot, err))
+		func() error { return initSystem(serviceSentinelDispatchBus) }); err != nil {
+		closeDatabase()
+		log.Fatal(err)
 	}
 
-	// Applying a restore shuts the dashboard down gracefully and exits with
-	// a non-zero status, so that restart policies limited to failures
-	// (Restart=on-failure, restart: on-failure) start it again as well.
+	// A restart requested by database compaction shuts the dashboard down
+	// gracefully and exits with a non-zero status, so that restart policies
+	// limited to failures (Restart=on-failure, restart: on-failure) start it
+	// again as well.
 	restartCtx, requestRestart := context.WithCancel(context.Background())
 	defer requestRestart()
 	var restartRequested atomic.Bool
 	singleton.RequestRestart = func() {
-		log.Println("NEZHA>> Restarting to apply a restore or compact the database")
+		log.Println("NEZHA>> Restarting to compact the database")
 		restartRequested.Store(true)
 		requestRestart()
 	}
 
 	l, err := openDashboardListener("tcp", dashboardListenerAddress(singleton.Conf.ListenHost, singleton.Conf.ListenPort), dashboardHTTPListener)
 	if err != nil {
-		log.Fatal(finishRestoreStartup(restoreBoot, err))
+		closeDatabase()
+		log.Fatal(err)
 	}
 	receiptListener, err := openReceiptGateListener()
 	var httpsListener net.Listener
@@ -225,10 +212,11 @@ func main() {
 		httpsListener, httpsCertificate, err = openDashboardHTTPS(fmt.Sprintf("%s:%d", singleton.Conf.ListenHost, singleton.Conf.HTTPS.ListenPort),
 			singleton.Conf.HTTPS.ListenPort, singleton.Conf.HTTPS.TLSCertPath, singleton.Conf.HTTPS.TLSKeyPath)
 	}
-	// Database, configuration, listeners and certificate of a restored
-	// backup are in place: only now record the restore as successful. Any
-	// failure, including recording the commit, stops the dashboard.
-	if err = finishRestoreStartup(restoreBoot, err); err != nil {
+	// A missing or invalid HTTPS certificate, or any other listener failure,
+	// closes the database and the listeners already opened and stops the
+	// dashboard.
+	if err != nil {
+		closeDatabase()
 		for _, listener := range []net.Listener{l, receiptListener, httpsListener} {
 			if listener != nil {
 				_ = listener.Close()
@@ -252,7 +240,6 @@ func main() {
 	grpcHandler := rpc.ServeRPC()
 	httpHandler := controller.ServeWeb(frontendDist)
 	controller.InitUpgrader()
-	wireNATDashboardCredentialGate()
 
 	muxHandler := newHTTPandGRPCMux(httpHandler, grpcHandler)
 	muxServerHTTP := newDashboardHTTPServer(muxHandler)
@@ -318,30 +305,8 @@ func main() {
 	}
 }
 
-// wireNATDashboardCredentialGate connects the NAT ingress to the real
-// dashboard-credential classifiers. The NAT ingress strips dashboard-issued
-// credentials (panel JWT / panel PAT) from every channel the panel's own
-// TokenLookup accepts — the Authorization header, the ?token= query parameter
-// and the nz-jwt cookie — before tunneling a request to the agent, and
-// forwards foreign values untouched. ServeWeb built the JWT parser the
-// classifier reuses, so the gate is wired right after it and before any
-// listener starts serving.
-func wireNATDashboardCredentialGate() {
-	rpc.SetNATDashboardCredentialGate(controller.ClassifyDashboardCredentialValues)
-}
-
 func newHTTPandGRPCMux(httpHandler http.Handler, grpcHandler http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		natConfig := singleton.NATShared.GetNATConfigByDomain(r.Host)
-		if natConfig != nil {
-			if !natConfig.Enabled {
-				c, _ := gin.CreateTestContext(w)
-				waf.ShowBlockPage(c, fmt.Errorf("nat host %s is disabled", natConfig.Domain))
-				return
-			}
-			rpc.ServeNAT(w, r, natConfig)
-			return
-		}
 		if r.ProtoMajor == 2 && r.Header.Get("Content-Type") == "application/grpc" &&
 			strings.HasPrefix(r.URL.Path, "/"+proto.NezhaService_ServiceDesc.ServiceName) {
 			grpcx.ServeAbortable(grpcHandler, w, r)

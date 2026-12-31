@@ -2,15 +2,12 @@ package singleton
 
 import (
 	"cmp"
-	"context"
 	"log"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/nezhahq/nezha/model"
-	"github.com/nezhahq/nezha/pkg/ddns"
 	"github.com/nezhahq/nezha/pkg/utils"
 )
 
@@ -219,12 +216,6 @@ func (c *ServerClass) publish(s *model.Server, uuid string) {
 
 	c.listMu.Unlock()
 
-	if s.EnableDDNS {
-		if err := c.UpdateDDNS(s, nil); err != nil {
-			log.Printf("NEZHA>> Failed to update DDNS for server %d: %v", s.ID, err)
-		}
-	}
-
 	c.sortList()
 }
 
@@ -277,49 +268,6 @@ func (c *ServerClass) UUIDToID(uuid string) (id uint64, ok bool) {
 
 	id, ok = c.uuidToID[uuid]
 	return
-}
-
-func (c *ServerClass) UpdateDDNS(server *model.Server, ip *model.IP) error {
-	// 地址未知时不能发起更新。服务器的地址只存在内存里：面板重启后、agent 离线时
-	// 都是空的，而 DDNS 更新把“地址为空”当成“删除这条记录”。以前在这个窗口里保存
-	// 一次服务器，正常机器的 A / AAAA 记录就被删掉了。
-	if ip == nil && server.GeoIP != nil {
-		ip = &server.GeoIP.IP
-	}
-	if ip == nil || (ip.IPv4Addr == "" && ip.IPv6Addr == "") {
-		return nil
-	}
-	confServers := strings.Split(Conf.DNSServers, ",")
-	ctx := context.WithValue(context.Background(), ddns.DNSServerKey{}, utils.IfOr(confServers[0] != "", confServers, utils.DNSServers))
-
-	providers, err := DDNSShared.GetDDNSProvidersFromProfiles(server.DDNSProfiles, ip, server.GetUserID())
-	if err != nil {
-		return err
-	}
-
-	for _, provider := range providers {
-		domains := server.OverrideDDNSDomains[provider.GetProfileID()]
-		// The checks above hold for this instant only; the worker outlives the
-		// call, so it repeats them against current state as it goes.
-		provider.Revoked = func() bool { return !c.ddnsUpdateInForce(server, provider.DDNSProfile) }
-		go func(provider *ddns.Provider) {
-			provider.UpdateDomain(ctx, domains...)
-		}(provider)
-	}
-
-	return nil
-}
-
-// ddnsUpdateInForce reports whether an update started for server with profile
-// may still proceed: both are still the registered objects (neither deleted
-// nor replaced by an edit; a server edit starts its own update) and the
-// profile still belongs to the server's current owner.
-func (c *ServerClass) ddnsUpdateInForce(server *model.Server, profile *model.DDNSProfile) bool {
-	if current, ok := c.Get(server.ID); !ok || current != server {
-		return false
-	}
-	current, ok := DDNSShared.Get(profile.ID)
-	return ok && current == profile && profile.GetUserID() == server.GetUserID()
 }
 
 func (c *ServerClass) sortList() {

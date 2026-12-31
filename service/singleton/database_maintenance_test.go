@@ -15,14 +15,13 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/nezhahq/nezha/model"
-	"github.com/nezhahq/nezha/pkg/backup"
 )
 
 // newHistoryCleanupTestDB points DB at a fresh file database (the size
 // statistics need a file) with the service tables.
 func newHistoryCleanupTestDB(t *testing.T) {
 	t.Helper()
-	originalDB, originalTSDB, originalBackup := DB, TSDBShared, BackupShared
+	originalDB, originalTSDB := DB, TSDBShared
 	originalPause, originalDiskFree := historyCleanupPause, diskFreeFunc
 
 	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "sqlite.db")), &gorm.Config{})
@@ -31,7 +30,7 @@ func newHistoryCleanupTestDB(t *testing.T) {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 
-	DB, TSDBShared, BackupShared = db, nil, nil
+	DB, TSDBShared = db, nil
 	historyCleanupPause = 0
 	diskFreeFunc = func(string) (int64, error) { return 0, errors.New("unknown") }
 	resetHistoryJobs()
@@ -41,7 +40,7 @@ func newHistoryCleanupTestDB(t *testing.T) {
 		dbMaintenanceMu.Lock()
 		dbMaintenanceMu.Unlock()
 		_ = sqlDB.Close()
-		DB, TSDBShared, BackupShared = originalDB, originalTSDB, originalBackup
+		DB, TSDBShared = originalDB, originalTSDB
 		historyCleanupPause, diskFreeFunc = originalPause, originalDiskFree
 		resetHistoryJobs()
 		forgetHistoryCount()
@@ -316,26 +315,6 @@ func TestHistoryCleanupComparesInstantsAcrossUTCOffsets(t *testing.T) {
 		}
 	}
 	require.Equal(t, want, keptIDs)
-}
-
-// The backup manager shares the cleanup's lock, so that a restore and a
-// cleanup exclude each other (the order of starting is tested in pkg/backup).
-func TestBackupOptionsShareDatabaseLock(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "sqlite.db")
-	opts := backupOptions("config.yaml", dbPath)
-	require.Same(t, &dbMaintenanceMu, opts.DatabaseLock)
-	// The settings the backup manager had before the lock was added are kept.
-	require.Equal(t, dbPath, opts.DatabasePath)
-	require.Equal(t, filepath.Dir(dbPath), opts.DataDir)
-	require.Equal(t, backup.MaxBytesFromEnv(), opts.MaxBackupBytes)
-	require.NotNil(t, opts.Restart)
-
-	newHistoryCleanupTestDB(t)
-	require.True(t, opts.DatabaseLock.TryLock()) // as Apply does
-	_, err := StartHistoryCleanup(30, model.HistoryVacuumModeOnline)
-	require.ErrorIs(t, err, ErrDatabaseBusy)
-	require.ErrorIs(t, PerformMaintenance(), ErrDatabaseBusy)
-	opts.DatabaseLock.Unlock()
 }
 
 // A full disk is a measured 0 and refuses VACUUM; only a free space that
