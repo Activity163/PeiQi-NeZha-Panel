@@ -75,12 +75,26 @@ jobs:
             type=sha,prefix=sha-,format=short
             type=match,pattern=^panel-(.*)$,group=1
 
+      - name: Resolve image version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/panel-* ]]; then
+            V="${GITHUB_REF#refs/tags/panel-}"
+          else
+            V="dev-${GITHUB_SHA::7}"
+          fi
+          echo "value=${V}" >> "${GITHUB_OUTPUT}"
+
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64
           push: true
+          build-args: |
+            VERSION=${{ steps.version.outputs.value }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha

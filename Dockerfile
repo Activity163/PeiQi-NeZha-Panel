@@ -16,10 +16,13 @@ RUN go mod download
 
 COPY . .
 
+ARG VERSION=dev
+
 # The official runtime is BusyBox-only (no libc), so the cgo SQLite build must
-# be statically linked. Keep the same build parameters validated on the build VM.
+# be statically linked. Inject singleton.Version so admin /api/v1/setting
+# reports the image release instead of the default "debug".
 RUN CGO_ENABLED=1 go build -tags go_json -trimpath \
-        -ldflags '-linkmode external -extldflags "-static"' \
+        -ldflags "-linkmode external -extldflags -static -X github.com/nezhahq/nezha/service/singleton.Version=${VERSION}" \
         -o /out/nezha-dashboard ./cmd/dashboard
 
 FROM ghcr.io/nezhahq/nezha:v2.12.1 AS runtime

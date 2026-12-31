@@ -3,8 +3,8 @@
 set -Eeuo pipefail
 umask 022
 
-SCRIPT_VERSION="1.0.0"
-DEFAULT_IMAGE="ghcr.io/activity163/peiqi-nezha-panel:v2.12.1-lean.1"
+SCRIPT_VERSION="1.1.0"
+DEFAULT_IMAGE="ghcr.io/activity163/peiqi-nezha-panel:v2.12.1-lean.2"
 CADDY_IMAGE="caddy:2.11.4"
 DEFAULT_INSTALL_DIR="/etc/Nezha-Dashboard"
 PROJECT_NAME="nezha-panel"
@@ -451,6 +451,8 @@ services:
       - "127.0.0.1:8008:8008"
     volumes:
       - "$INSTALL_DIR/data:/dashboard/data"
+    environment:
+      NZ_INITIAL_ADMIN_PASSWORD: "\${NZ_INITIAL_ADMIN_PASSWORD:-}"
     logging:
       driver: json-file
       options:
@@ -486,6 +488,16 @@ render_caddyfile() {
         trusted_proxies static 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
         client_ip_headers CF-Connecting-IP X-Real-IP X-Forwarded-For
     }
+    log {
+        format filter {
+            wrap json
+            fields {
+                request>headers>Client-Secret delete
+                request>headers>Authorization delete
+                request>headers>Cookie delete
+            }
+        }
+    }
 }
 EOF
     local d
@@ -516,10 +528,6 @@ $d {
             header_up Host {host}
             header_up Origin https://{host}
             header_up nz-realip {client_ip}
-
-            # 精简版前端资源使用内容哈希文件名；剥离条件请求头，避免缓存协商返回意外内容
-            header_up -If-Modified-Since
-            header_up -If-None-Match
         }
     }
 }
@@ -798,12 +806,25 @@ deploy_fresh() {
     CURRENT_STAGE="生成配置并启动全新安装"
     mkdir -p "$INSTALL_DIR/data" "$INSTALL_DIR/caddy_data" "$INSTALL_DIR/caddy_config"
     chmod 0755 "$INSTALL_DIR" "$INSTALL_DIR/data" "$INSTALL_DIR/caddy_data" "$INSTALL_DIR/caddy_config"
+    local init_pass
+    init_pass="$(openssl rand -hex 12 2>/dev/null || true)"
+    if [[ ${#init_pass} -ne 24 ]]; then
+        init_pass="$(head -c 36 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-24)"
+    fi
+    if [[ ${#init_pass} -ne 24 ]]; then
+        die "无法生成符合要求的初始管理员随机密码。"
+    fi
+    local pw_tmp="${INITIAL_PASSWORD_FILE}.new.$$"
+    printf '%s\n' "$init_pass" > "$pw_tmp"
+    chmod 0600 "$pw_tmp"
+    mv -f "$pw_tmp" "$INITIAL_PASSWORD_FILE"
     apply_rendered "$STAGE_DIR/compose.yaml" "$COMPOSE_FILE" 0644
     apply_rendered "$STAGE_DIR/Caddyfile" "$CADDYFILE" 0644
     CONFIG_WRITTEN=1
 
     log "启动 dashboard 与 Caddy"
-    compose up -d
+    # 仅在本次全新安装启动时注入初始密码环境变量；后端只在空 users 表时读取它。
+    ( export NZ_INITIAL_ADMIN_PASSWORD="$init_pass"; compose up -d )
     write_state
     ok "服务已启动"
 }
@@ -829,7 +850,8 @@ deploy_existing() {
     CONFIG_WRITTEN=1
 
     log "应用配置并启动服务"
-    compose up -d
+    ( export NZ_INITIAL_ADMIN_PASSWORD=""; compose up -d )
+    rm -f -- "$INITIAL_PASSWORD_FILE"
     if [[ "$caddy_changed" -eq 1 ]]; then
         log "Caddyfile 内容有变化：单文件挂载是旧 inode，重启 Caddy 使配置生效"
         compose restart caddy
@@ -943,7 +965,12 @@ print_report() {
     printf '    cd %s && docker compose logs -f --tail=100\n' "$INSTALL_DIR"
     printf '    重新运行同一安装命令即可检测并升级/修复（幂等）。\n'
     if [[ "$EXISTING" -eq 0 ]]; then
-        printf '\n  %s首次登录：默认管理员 admin / admin，登录后请立即修改密码。%s\n' "$C_YELLOW" "$C_RESET"
+        if [[ -f "$INITIAL_PASSWORD_FILE" ]]; then
+            printf '\n  %s首次登录：用户名 admin；初始随机密码已写入 %s（0600，仅 root 可读）。%s\n' "$C_YELLOW" "$INITIAL_PASSWORD_FILE" "$C_RESET"
+            printf '  查看密码：sudo cat %s 。登录后请立即修改密码，并删除该文件。\n' "$INITIAL_PASSWORD_FILE"
+        else
+            printf '\n  %s首次登录：默认管理员 admin / admin，登录后请立即修改密码。%s\n' "$C_YELLOW" "$C_RESET"
+        fi
         printf '  之后在后台确认 Agent 接入地址为 %s:443，再为被监控机生成安装命令。\n' "$DOMAIN"
     fi
     printf '\n'
@@ -987,6 +1014,7 @@ main() {
     STATE_FILE="$INSTALL_DIR/.install-state"
     COMPOSE_FILE="$INSTALL_DIR/compose.yaml"
     CADDYFILE="$INSTALL_DIR/Caddyfile"
+    INITIAL_PASSWORD_FILE="$INSTALL_DIR/.initial-admin-password"
     BACKUP_DIR="$INSTALL_DIR/backups/$(date -u +%Y%m%dT%H%M%SZ)"
 
     detect_environment

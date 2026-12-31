@@ -49,14 +49,14 @@ func initSystem(bus chan<- *model.Service) error {
 	if err := singleton.DB.Model(&model.User{}).Count(&usersCount).Error; err != nil {
 		return err
 	}
-	// Backward-compatible bootstrap state: existing installers and recovery
-	// procedures expect the first login on an empty database to be admin/admin.
-	// This is not a permanent credential or an authentication-bypass fallback;
-	// operators must complete initialization and change it before exposing the
-	// Dashboard. Replacing it requires a coordinated installer/migration flow so
-	// existing unattended installations are not locked out.
+	// Backward-compatible bootstrap: when NZ_INITIAL_ADMIN_PASSWORD is set
+	// (the lean installer sets it on a fresh install), use it for the initial
+	// admin password; otherwise fall back to admin/admin so unattended setups
+	// that rely on the legacy default are not broken. Only applied when the
+	// users table is empty — never overwrites an existing account.
 	if usersCount == 0 {
-		hash, err := bcrypt.GenerateFromPassword([]byte("admin"), bcrypt.DefaultCost)
+		pass := bootstrapAdminPassword()
+		hash, err := bcrypt.GenerateFromPassword([]byte(pass), bcrypt.DefaultCost)
 		if err != nil {
 			return err
 		}
@@ -66,6 +66,9 @@ func initSystem(bus chan<- *model.Service) error {
 		}
 		if err := singleton.DB.Create(&admin).Error; err != nil {
 			return err
+		}
+		if pass != "admin" {
+			log.Println("NEZHA>> initial admin password set from NZ_INITIAL_ADMIN_PASSWORD (please change it after first login)")
 		}
 	}
 
@@ -113,6 +116,13 @@ func initSystem(bus chan<- *model.Service) error {
 		return err
 	}
 	return nil
+}
+
+func bootstrapAdminPassword() string {
+	if p := os.Getenv("NZ_INITIAL_ADMIN_PASSWORD"); p != "" {
+		return p
+	}
+	return "admin"
 }
 
 func initIDCodec() error {
